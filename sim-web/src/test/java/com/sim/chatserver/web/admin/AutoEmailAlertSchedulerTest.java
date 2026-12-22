@@ -18,6 +18,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sql.DataSource;
@@ -32,6 +37,369 @@ import com.sim.chatserver.service.widget.WidgetAvailabilityResult;
 import com.sim.chatserver.term.TermsStore;
 import com.sim.chatserver.web.admin.AutoEmailAlertConfig;
  class AutoEmailAlertSchedulerTest {
+
+    private final List<AutoEmailAlertScheduler> schedulers = new ArrayList<>();
+    private org.mockito.MockedStatic<com.sim.chatserver.email.EmailConfigResolver> emailGuard;
+
+    @org.junit.jupiter.api.BeforeEach
+    void preventRealEmailConfigurationInUnitTests() {
+        var invalid = mock(com.sim.chatserver.email.ResolvedEmailConfig.class);
+        emailGuard = org.mockito.Mockito.mockStatic(com.sim.chatserver.email.EmailConfigResolver.class);
+        emailGuard.when(() -> com.sim.chatserver.email.EmailConfigResolver.resolveEffectiveConfig(any(DbEmailConfigProvider.class)))
+                .thenReturn(invalid);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void releaseUnitResources() throws Exception {
+        emailGuard.close();
+        for (var scheduler : schedulers) {
+            var field = AutoEmailAlertScheduler.class.getDeclaredField("scheduler");
+            field.setAccessible(true);
+            ((java.util.concurrent.ScheduledExecutorService) field.get(scheduler)).shutdownNow();
+        }
+    }
+
+    @Test
+    void wrappedAwsFailureIsContainedAndAttemptStateIsPersisted() throws Exception {
+        var store = mock(AutoEmailAlertConfigStore.class);
+        var checker = mock(WidgetAvailabilityChecker.class);
+        var attempts = new AtomicInteger();
+        var scheduler = newScheduler(store, mock(DataSource.class), checker, mock(TermsStore.class),
+                mock(DbEmailConfigProvider.class), this::syntheticAwsConfig,
+                (region, key, secret, instance) -> {
+                    attempts.incrementAndGet();
+                    throw new Ec2RebootFailureException(software.amazon.awssdk.core.exception.SdkClientException.create("synthetic failure"));
+                });
+        var cfg = new AutoEmailAlertConfig();
+        cfg.setHealthOfflineDelaySeconds(0);
+        when(checker.checkNow()).thenReturn(new WidgetAvailabilityResult(false, "DOWN", "", 1L, "synthetic"));
+        Instant now = Instant.parse("2026-12-17T12:00:00Z");
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> invokePrivate(scheduler, "evaluateHealthAlert",
+                new Class<?>[]{AutoEmailAlertConfig.class, Instant.class}, cfg, now));
+        verify(store).updateHealthState(now, "DOWN", now, null, now);
+        assertEquals(1, attempts.get());
+    }
+
+    @Test
+    void periodicWorkerContinuesAfterAnUnexpectedRuntimeFailure() throws Exception {
+        var store = mock(AutoEmailAlertConfigStore.class);
+        var checker = mock(WidgetAvailabilityChecker.class);
+        var cfg = new AutoEmailAlertConfig();
+        cfg.setHealthEnabled(true);
+        when(store.load()).thenReturn(cfg);
+        var calls = new AtomicInteger();
+        when(checker.checkNow()).thenAnswer(invocation -> {
+            if (calls.incrementAndGet() == 1) throw new NullPointerException("synthetic unexpected failure");
+            return new WidgetAvailabilityResult(true, "UP", "", 1L, "synthetic");
+        });
+        var scheduler = newScheduler(store, mock(DataSource.class), checker, mock(TermsStore.class),
+                mock(DbEmailConfigProvider.class), ServerConfig::new, (region, key, secret, instance) -> {
+                    throw new AssertionError("Healthy worker must not reboot anything");
+                });
+        var completed = new CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(invocation -> { completed.countDown(); return null; }).when(store)
+                .updateHealthState(any(), eq("UP"), any(), any(), any());
+        try (var executor = Executors.newSingleThreadScheduledExecutor()) {
+            var future = executor.scheduleWithFixedDelay(() -> {
+                try (var workflow = org.mockito.Mockito.mockStatic(com.sim.chatserver.service.WorkflowRuntime.class)) {
+                    workflow.when(() -> com.sim.chatserver.service.WorkflowRuntime.tryTaskLock(any(), eq("automatic-alerts")))
+                            .thenReturn(mock(com.sim.chatserver.service.DatabaseTaskLock.class));
+                    try { invokePrivate(scheduler, "runTickSafely", new Class<?>[]{}); }
+                    catch (Exception failure) { throw new IllegalStateException(failure); }
+                }
+            }, 0, 1, TimeUnit.MILLISECONDS);
+            try {
+                assertTrue(completed.await(3, TimeUnit.SECONDS), "A later tick must survive the failed probe");
+                assertFalse(future.isDone(), "Recoverable errors must not terminate periodic execution");
+                assertTrue(calls.get() >= 2);
+                Object status = invokePrivate(scheduler, "monitorStatus", new Class<?>[]{});
+                assertNotNull(invokePrivate(status, "lastTickFailedAt", new Class<?>[]{}));
+                assertEquals("NullPointerException", invokePrivate(status, "lastTickFailureType", new Class<?>[]{}));
+                assertFalse(status.toString().contains("synthetic unexpected failure"));
+            } finally { future.cancel(true); executor.shutdownNow(); }
+        }
+    }
+
+    @Test
+    void disabledUnknownAndContradictoryResultsPreserveTheOpenIncidentWithoutActions() throws Exception {
+        var results = new WidgetAvailabilityResult[]{
+                new WidgetAvailabilityResult(true, "DISABLED", "", 0L, "synthetic"),
+                new WidgetAvailabilityResult(false, "UNKNOWN", "", 0L, "synthetic"),
+                new WidgetAvailabilityResult(false, "CONFIG_ERROR", "", 0L, "synthetic"),
+                new WidgetAvailabilityResult(false, "UP", "", 0L, "synthetic"), null};
+        for (var result : results) {
+            var store = mock(AutoEmailAlertConfigStore.class);
+            var checker = mock(WidgetAvailabilityChecker.class);
+            var actions = new AtomicInteger();
+            var scheduler = newScheduler(store, mock(DataSource.class), checker, mock(TermsStore.class),
+                    mock(DbEmailConfigProvider.class), () -> { actions.incrementAndGet(); return syntheticAwsConfig(); },
+                    (region, key, secret, instance) -> actions.incrementAndGet());
+            var cfg = new AutoEmailAlertConfig();
+            Instant offline = Instant.parse("2026-12-17T10:00:00Z");
+            Instant alerted = offline.plusSeconds(300);
+            Instant attempted = offline.plusSeconds(301);
+            setPrivateField(cfg, "healthLastStatus", "DOWN");
+            setPrivateField(cfg, "healthOfflineSince", offline);
+            setPrivateField(cfg, "healthLastAlertAt", alerted);
+            setPrivateField(cfg, "healthLastRestartAttemptAt", attempted);
+            when(checker.checkNow()).thenReturn(result);
+            Instant now = offline.plusSeconds(600);
+            invokePrivate(scheduler, "evaluateHealthAlert", new Class<?>[]{AutoEmailAlertConfig.class, Instant.class}, cfg, now);
+            String expected = result == null || "UP".equals(result.status()) ? "UNKNOWN" : result.status();
+            verify(store).updateHealthState(now, expected, offline, alerted, attempted);
+            assertEquals(0, actions.get());
+        }
+    }
+
+    private ServerConfig syntheticAwsConfig() {
+        var cfg = new ServerConfig();
+        cfg.setAwsRegion("us-east-1");
+        cfg.setAwsInstanceId("i-00000000000000000");
+        cfg.setAwsAccessKeyId("synthetic-key");
+        cfg.setAwsSecretAccessKey("synthetic-secret");
+        return cfg;
+    }
+
+    @Test
+    void monitorStatusIsCachedAndNeverProbesOrResolvesExternalConfiguration() throws Exception {
+        var store = mock(AutoEmailAlertConfigStore.class);
+        var dataSource = mock(DataSource.class);
+        var checker = mock(WidgetAvailabilityChecker.class);
+        var terms = mock(TermsStore.class);
+        var email = mock(DbEmailConfigProvider.class);
+        var scheduler = newScheduler(store, dataSource, checker, terms, email,
+                () -> { throw new AssertionError("Status must not load AWS configuration"); },
+                (region, key, secret, instance) -> { throw new AssertionError("Status must not reboot"); });
+        Object status = invokePrivate(scheduler, "monitorStatus", new Class<?>[]{});
+        assertEquals(false, invokePrivate(status, "started", new Class<?>[]{}));
+        assertEquals(false, invokePrivate(status, "stale", new Class<?>[]{}));
+        assertEquals("NOT_STARTED", invokePrivate(status, "lastTickOutcome", new Class<?>[]{}));
+        org.mockito.Mockito.verifyNoInteractions(store, dataSource, checker, terms, email);
+        emailGuard.verifyNoInteractions();
+    }
+
+    @Test
+    void monitorStatusDetectsAStaleWorkerAndAnExceptionallyCompletedPeriodicTask() throws Exception {
+        var scheduler = newScheduler();
+        Field started = AutoEmailAlertScheduler.class.getDeclaredField("started");
+        started.setAccessible(true);
+        ((java.util.concurrent.atomic.AtomicBoolean) started.get(scheduler)).set(true);
+        setPrivateField(scheduler, "scheduledAt", Instant.now().minusSeconds(180));
+        var failedTask = mock(java.util.concurrent.ScheduledFuture.class);
+        when(failedTask.isDone()).thenReturn(true);
+        setPrivateField(scheduler, "future", failedTask);
+        var status = scheduler.monitorStatus();
+        assertTrue(status.started());
+        assertTrue(status.stale());
+        assertTrue(status.periodicTaskFailed());
+        assertFalse(status.tickInProgress());
+    }
+
+    @Test
+    void recoveryAfterADisabledObservationStillUsesThePreservedIncident() throws Exception {
+        var operations = new ArrayList<String>();
+        try (var fakeMail = interceptEmail(operations, false)) {
+            var store = mock(AutoEmailAlertConfigStore.class);
+            var checker = mock(WidgetAvailabilityChecker.class);
+            var scheduler = newScheduler(store, mock(DataSource.class), checker, mock(TermsStore.class),
+                    mock(DbEmailConfigProvider.class), this::syntheticAwsConfig,
+                    (region, key, secret, instance) -> operations.add("reboot"));
+            var cfg = new AutoEmailAlertConfig();
+            cfg.setHealthRecipients("ops@example.invalid");
+            Instant now = Instant.parse("2026-12-17T12:00:00Z");
+            setPrivateField(cfg, "healthLastStatus", "DISABLED");
+            setPrivateField(cfg, "healthOfflineSince", now.minusSeconds(600));
+            setPrivateField(cfg, "healthLastAlertAt", now.minusSeconds(300));
+            setPrivateField(cfg, "healthLastRestartAttemptAt", now.minusSeconds(299));
+            when(checker.checkNow()).thenReturn(new WidgetAvailabilityResult(true, "UP", "", 1L, "synthetic"));
+            invokePrivate(scheduler, "evaluateHealthAlert", new Class<?>[]{AutoEmailAlertConfig.class, Instant.class}, cfg, now);
+            assertEquals(List.of("email"), operations);
+            verify(store).updateHealthState(now, "UP", null, null, null);
+        }
+    }
+
+    @Test
+    void persistedRestartClaimIsNotRepeatedAndEmailResendIntervalIsPreserved() throws Exception {
+        var operations = new ArrayList<String>();
+        try (var fakeMail = interceptEmail(operations, false)) {
+            var store = mock(AutoEmailAlertConfigStore.class);
+            var checker = mock(WidgetAvailabilityChecker.class);
+            var scheduler = newScheduler(store, mock(DataSource.class), checker, mock(TermsStore.class),
+                    mock(DbEmailConfigProvider.class), this::syntheticAwsConfig,
+                    (region, key, secret, instance) -> operations.add("reboot"));
+            var cfg = new AutoEmailAlertConfig();
+            cfg.setHealthRecipients("ops@example.invalid");
+            cfg.setHealthOfflineDelaySeconds(0);
+            cfg.setHealthResendIntervalSeconds(60);
+            org.mockito.Mockito.doAnswer(invocation -> {
+                setPrivateField(cfg, "healthOfflineSince", invocation.getArgument(2));
+                setPrivateField(cfg, "healthLastAlertAt", invocation.getArgument(3));
+                setPrivateField(cfg, "healthLastRestartAttemptAt", invocation.getArgument(4));
+                return null;
+            }).when(store).updateHealthState(any(), any(), any(), any(), any());
+            when(checker.checkNow()).thenReturn(new WidgetAvailabilityResult(false, "DOWN", "", 1L, "synthetic"));
+            Instant now = Instant.parse("2026-12-17T12:00:00Z");
+            for (int elapsed : new int[]{0, 30, 60}) {
+                invokePrivate(scheduler, "evaluateHealthAlert", new Class<?>[]{AutoEmailAlertConfig.class, Instant.class},
+                        cfg, now.plusSeconds(elapsed));
+            }
+            assertEquals(List.of("email", "reboot", "email"), operations);
+        }
+    }
+
+    @Test
+    void offlineEmailIsIndependentOfRestartFailureAndMailFailureDoesNotBlockRestart() throws Exception {
+        for (boolean mailFails : new boolean[]{false, true}) {
+            var operations = new ArrayList<String>();
+            try (var fakeMail = interceptEmail(operations, mailFails)) {
+                var store = mock(AutoEmailAlertConfigStore.class);
+                var checker = mock(WidgetAvailabilityChecker.class);
+                var scheduler = newScheduler(store, mock(DataSource.class), checker, mock(TermsStore.class),
+                        mock(DbEmailConfigProvider.class), this::syntheticAwsConfig,
+                        (region, key, secret, instance) -> {
+                            operations.add("reboot");
+                            throw new Ec2RebootFailureException(new IllegalStateException("synthetic failure"));
+                        });
+                var cfg = new AutoEmailAlertConfig();
+                cfg.setHealthRecipients("ops@example.invalid");
+                cfg.setHealthOfflineDelaySeconds(300);
+                Instant now = Instant.parse("2026-12-17T12:00:00Z");
+                Instant offline = now.minusSeconds(300);
+                setPrivateField(cfg, "healthOfflineSince", offline);
+                when(checker.checkNow()).thenReturn(new WidgetAvailabilityResult(false, "DOWN", "", 1L, "synthetic"));
+                invokePrivate(scheduler, "evaluateHealthAlert", new Class<?>[]{AutoEmailAlertConfig.class, Instant.class}, cfg, now);
+                assertEquals(List.of("email", "reboot"), operations);
+                verify(store).updateHealthState(now, "DOWN", offline, mailFails ? null : now, now);
+                verify(store.healthJournal()).completeNotice(any(), eq(mailFails
+                    ? HealthAlertJournal.DeliveryOutcome.UNKNOWN : HealthAlertJournal.DeliveryOutcome.ACCEPTED), eq(now));
+                verify(store.healthJournal()).completeRestart(any(), eq(HealthAlertJournal.RestartOutcome.UNKNOWN), any());
+            }
+        }
+    }
+
+    @Test
+    void firstEmailDoesNotWaitForAnotherDelayAfterAnExistingRestart() throws Exception {
+        var operations = new ArrayList<String>();
+        try (var fakeMail = interceptEmail(operations, false)) {
+            var store = mock(AutoEmailAlertConfigStore.class);
+            var checker = mock(WidgetAvailabilityChecker.class);
+            var scheduler = newScheduler(store, mock(DataSource.class), checker, mock(TermsStore.class),
+                    mock(DbEmailConfigProvider.class), this::syntheticAwsConfig,
+                    (region, key, secret, instance) -> operations.add("reboot"));
+            var cfg = new AutoEmailAlertConfig();
+            cfg.setHealthRecipients("ops@example.invalid");
+            cfg.setHealthOfflineDelaySeconds(300);
+            Instant now = Instant.parse("2026-12-17T12:00:00Z");
+            Instant offline = now.minusSeconds(600);
+            Instant attempted = now.minusSeconds(60);
+            setPrivateField(cfg, "healthOfflineSince", offline);
+            setPrivateField(cfg, "healthLastRestartAttemptAt", attempted);
+            when(checker.checkNow()).thenReturn(new WidgetAvailabilityResult(false, "DOWN", "", 1L, "synthetic"));
+            invokePrivate(scheduler, "evaluateHealthAlert", new Class<?>[]{AutoEmailAlertConfig.class, Instant.class}, cfg, now);
+            assertEquals(List.of("email"), operations);
+            verify(store).updateHealthState(now, "DOWN", offline, now, attempted);
+        }
+    }
+
+    @Test
+    void restartIsNotInvokedUnlessItsAttemptClaimWasPersisted() throws Exception {
+        var store = mock(AutoEmailAlertConfigStore.class);
+        var checker = mock(WidgetAvailabilityChecker.class);
+        var operations = new ArrayList<String>();
+        var scheduler = newScheduler(store, mock(DataSource.class), checker, mock(TermsStore.class),
+                mock(DbEmailConfigProvider.class), this::syntheticAwsConfig,
+                (region, key, secret, instance) -> operations.add("reboot"));
+        org.mockito.Mockito.doThrow(new java.sql.SQLException("synthetic persistence failure"))
+                .when(store).updateHealthState(any(), any(), any(), any(), any());
+        var cfg = new AutoEmailAlertConfig();
+        cfg.setHealthOfflineDelaySeconds(0);
+        when(checker.checkNow()).thenReturn(new WidgetAvailabilityResult(false, "DOWN", "", 1L, "synthetic"));
+        invokePrivate(scheduler, "evaluateHealthAlert", new Class<?>[]{AutoEmailAlertConfig.class, Instant.class},
+                cfg, Instant.parse("2026-12-17T12:00:00Z"));
+        assertTrue(operations.isEmpty(), "An unrecorded claim must never reach the rebooter");
+    }
+
+    private org.mockito.MockedStatic<com.sim.chatserver.email.EmailFactory> interceptEmail(
+            List<String> operations, boolean fail) throws Exception {
+        var valid = mock(com.sim.chatserver.email.ResolvedEmailConfig.class);
+        when(valid.valid()).thenReturn(true);
+        emailGuard.when(() -> com.sim.chatserver.email.EmailConfigResolver.resolveEffectiveConfig(any(DbEmailConfigProvider.class)))
+                .thenReturn(valid);
+        var service = mock(com.sim.chatserver.email.EmailService.class);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            operations.add("email");
+            if (fail) throw new IllegalStateException("synthetic mail failure");
+            return null;
+        }).when(service).send(any());
+        var factory = org.mockito.Mockito.mockStatic(com.sim.chatserver.email.EmailFactory.class);
+        factory.when(() -> com.sim.chatserver.email.EmailFactory.createForProvider(valid)).thenReturn(service);
+        return factory;
+    }
+
+        @Test
+        void failedOutboxWritePreventsBothMailAndReboot() throws Exception {
+        var operations = new ArrayList<String>();
+        try (var fakeMail = interceptEmail(operations, false)) {
+            var store = mock(AutoEmailAlertConfigStore.class);
+            var checker = mock(WidgetAvailabilityChecker.class);
+            var scheduler = newScheduler(store, mock(DataSource.class), checker, mock(TermsStore.class),
+                mock(DbEmailConfigProvider.class), this::syntheticAwsConfig,
+                (region, key, secret, instance) -> operations.add("reboot"));
+            var journal = store.healthJournal();
+            org.mockito.Mockito.doThrow(new java.sql.SQLException("synthetic outbox failure")).when(journal)
+                .enqueue(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyInt());
+            var cfg = new AutoEmailAlertConfig();
+            cfg.setHealthRecipients("ops@example.invalid");
+            cfg.setHealthOfflineDelaySeconds(0);
+            when(checker.checkNow()).thenReturn(new WidgetAvailabilityResult(false, "DOWN", "", 1L, "synthetic"));
+            invokePrivate(scheduler, "evaluateHealthAlert", new Class<?>[]{AutoEmailAlertConfig.class, Instant.class},
+                cfg, Instant.parse("2026-12-17T12:00:00Z"));
+            assertTrue(operations.isEmpty());
+        }
+        }
+
+        @Test
+        void queuedRecoveryIsDeliveredAfterSingletonOutageStateWasCleared() throws Exception {
+        var operations = new ArrayList<String>();
+        try (var fakeMail = interceptEmail(operations, false)) {
+            var store = mock(AutoEmailAlertConfigStore.class);
+            var checker = mock(WidgetAvailabilityChecker.class);
+            var scheduler = newScheduler(store, mock(DataSource.class), checker, mock(TermsStore.class),
+                mock(DbEmailConfigProvider.class), this::syntheticAwsConfig,
+                (region, key, secret, instance) -> operations.add("reboot"));
+            Instant now = Instant.parse("2026-12-17T12:00:00Z");
+            Instant opened = now.minusSeconds(600);
+            var recovery = new HealthAlertJournal.Notice(java.util.UUID.randomUUID(), HealthAlertJournal.incidentId(opened),
+                HealthAlertJournal.NoticeKind.RECOVERY, opened, now.minusSeconds(60), now.minusSeconds(60), 2, java.util.UUID.randomUUID());
+            when(store.healthJournal().claimNext(any(), any())).thenReturn(recovery, null);
+            var cfg = new AutoEmailAlertConfig();
+            cfg.setHealthRecipients("ops@example.invalid");
+            when(checker.checkNow()).thenReturn(new WidgetAvailabilityResult(true, "UP", "", 1L, "synthetic"));
+            invokePrivate(scheduler, "evaluateHealthAlert", new Class<?>[]{AutoEmailAlertConfig.class, Instant.class}, cfg, now);
+            assertEquals(List.of("email"), operations);
+            verify(store.healthJournal()).completeNotice(recovery, HealthAlertJournal.DeliveryOutcome.ACCEPTED, now);
+        }
+        }
+
+        @Test
+        void unrecordableRebootTargetPreventsTheRemoteAction() throws Exception {
+        var store = mock(AutoEmailAlertConfigStore.class);
+        var checker = mock(WidgetAvailabilityChecker.class);
+        var operations = new ArrayList<String>();
+        var scheduler = newScheduler(store, mock(DataSource.class), checker, mock(TermsStore.class),
+            mock(DbEmailConfigProvider.class), this::syntheticAwsConfig,
+            (region, key, secret, instance) -> operations.add("reboot"));
+        var journal = store.healthJournal();
+        org.mockito.Mockito.doThrow(new java.sql.SQLException("synthetic target audit failure"))
+            .when(journal).recordRestartTarget(any(), any(), any(), any());
+        var cfg = new AutoEmailAlertConfig();
+        cfg.setHealthOfflineDelaySeconds(0);
+        when(checker.checkNow()).thenReturn(new WidgetAvailabilityResult(false, "DOWN", "", 1L, "synthetic"));
+        invokePrivate(scheduler, "evaluateHealthAlert", new Class<?>[]{AutoEmailAlertConfig.class, Instant.class},
+            cfg, Instant.parse("2026-12-17T12:00:00Z"));
+        assertTrue(operations.isEmpty());
+        verify(store.healthJournal()).completeRestart(any(), eq(HealthAlertJournal.RestartOutcome.FAILED_CONFIG), any());
+        }
 
     @Test
     void sendHealthTestEmail_coversNullConfigAndFailurePaths() {
@@ -183,7 +551,7 @@ import com.sim.chatserver.web.admin.AutoEmailAlertConfig;
     }
 
     @Test
-    void evaluateHealthAlert_afterRestartBeforePostDelay_keepsAlertSuppressed() throws Exception {
+    void evaluateHealthAlert_afterRestartWithInvalidEmailConfiguration_keepsAlertUnsent() throws Exception {
         AutoEmailAlertConfigStore store = mock(AutoEmailAlertConfigStore.class);
         WidgetAvailabilityChecker checker = mock(WidgetAvailabilityChecker.class);
 
@@ -359,6 +727,21 @@ import com.sim.chatserver.web.admin.AutoEmailAlertConfig;
             AutoEmailAlertScheduler.Ec2RestartInvoker ec2RestartInvoker
     ) {
         try {
+            var journal = mock(HealthAlertJournal.class);
+            when(store.healthJournal()).thenReturn(journal);
+            when(store.beginHealthIncident(any())).thenAnswer(invocation -> HealthAlertJournal.canonicalTime(invocation.getArgument(0)));
+            var notices = new java.util.ArrayDeque<HealthAlertJournal.Notice>();
+            org.mockito.Mockito.doAnswer(invocation -> {
+                Instant opened = invocation.getArgument(0);
+                HealthAlertJournal.NoticeKind kind = invocation.getArgument(1);
+                Instant queued = invocation.getArgument(3);
+                notices.add(new HealthAlertJournal.Notice(java.util.UUID.randomUUID(), HealthAlertJournal.incidentId(opened),
+                        kind, opened, queued, kind == HealthAlertJournal.NoticeKind.RECOVERY ? queued : null,
+                        1, java.util.UUID.randomUUID()));
+                return null;
+            }).when(journal).enqueue(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyInt());
+            when(journal.claimNext(any(), any())).thenAnswer(invocation -> notices.poll());
+            when(journal.claimRestart(any(), any())).thenAnswer(invocation -> java.util.UUID.randomUUID());
             Constructor<AutoEmailAlertScheduler> ctor = AutoEmailAlertScheduler.class.getDeclaredConstructor(
                     AutoEmailAlertConfigStore.class,
                     DataSource.class,
@@ -369,7 +752,7 @@ import com.sim.chatserver.web.admin.AutoEmailAlertConfig;
                     AutoEmailAlertScheduler.Ec2RestartInvoker.class
             );
             ctor.setAccessible(true);
-            return ctor.newInstance(
+            var created = ctor.newInstance(
                     store,
                     dataSource,
                     checker,
@@ -378,7 +761,9 @@ import com.sim.chatserver.web.admin.AutoEmailAlertConfig;
                     awsConfigLoader,
                     ec2RestartInvoker
             );
-        } catch (ReflectiveOperationException ex) {
+                    schedulers.add(created);
+                    return created;
+        } catch (ReflectiveOperationException | java.sql.SQLException ex) {
             throw new AssertionError("Unable to instantiate AutoEmailAlertScheduler for test", ex);
         }
     }

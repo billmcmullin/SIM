@@ -72,7 +72,6 @@ class DashboardRowsRendererTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void renderOtherParasoftLatestRows_populated_rendersPromptSessionAndTimestamp() {
         List<OtherParasoftEntry> rows = List.of(
                 new OtherParasoftEntry(

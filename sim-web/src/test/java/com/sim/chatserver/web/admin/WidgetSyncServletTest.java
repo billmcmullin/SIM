@@ -687,7 +687,6 @@ class WidgetSyncServletTest {
 
         @Test
         @SuppressWarnings({"unchecked", "rawtypes"})
-        @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
         void nestedTypesAndRecentCache_coverUncoveredBranches() throws Exception {
             Class<?> authHeaderModeClass = Class.forName("com.sim.chatserver.web.admin.WidgetSyncServlet$AuthHeaderMode");
             assertTrue(authHeaderModeClass.isEnum());
@@ -695,7 +694,7 @@ class WidgetSyncServletTest {
 
             Object authMode = Enum.valueOf((Class<? extends Enum>) authHeaderModeClass.asSubclass(Enum.class), "AUTH_BEARER");
 
-            Class<?> syncHttpResultClass = Class.forName("com.sim.chatserver.web.admin.WidgetSyncServlet$SyncHttpResult");
+            Class<?> syncHttpResultClass = SyncHttpResult.class;
             Constructor<?> syncResultCtor = syncHttpResultClass.getDeclaredConstructor(HttpResponse.class, String.class, authHeaderModeClass);
             syncResultCtor.setAccessible(true);
             HttpResponse<InputStream> response = mock(HttpResponse.class);
@@ -709,7 +708,7 @@ class WidgetSyncServletTest {
             sourceField.setAccessible(true);
             assertEquals("db", sourceField.get(syncResult));
 
-            Class<?> summaryPayloadPlanClass = Class.forName("com.sim.chatserver.web.admin.WidgetSyncServlet$SummaryPayloadPlan");
+            Class<?> summaryPayloadPlanClass = SummaryPayloadPlan.class;
             Constructor<?> summaryCtor = summaryPayloadPlanClass.getDeclaredConstructor(String.class, int.class, int.class, boolean.class);
             summaryCtor.setAccessible(true);
             Object plan = summaryCtor.newInstance(null, -1, -99, true);
@@ -726,7 +725,7 @@ class WidgetSyncServletTest {
             requestBytesField.setAccessible(true);
             assertEquals(0, requestBytesField.get(plan));
 
-            Class<?> recentCacheClass = Class.forName("com.sim.chatserver.web.admin.WidgetSyncServlet$RecentChatIdCache");
+            Class<?> recentCacheClass = RecentChatIdCache.class;
             Constructor<?> recentCacheCtor = recentCacheClass.getDeclaredConstructor(int.class);
             recentCacheCtor.setAccessible(true);
             Object cache = recentCacheCtor.newInstance(2);
@@ -933,7 +932,6 @@ class WidgetSyncServletTest {
         }
 
         @Test
-        @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
         void termsStoreAndStaticHelpers_coverOverrideAndInnerStatus() throws Exception {
             ServletContext context = mock(ServletContext.class);
             doReturn(context).when(underTest).getServletContext();
@@ -955,16 +953,23 @@ class WidgetSyncServletTest {
             assertEquals("ab\n\tc", invoke("stripControlCharacters", new Class<?>[]{String.class}, "a\u0001b\n\tc"));
 
             assertNull(invokeStatic("readSystemPropertySanitized", new Class<?>[]{String.class, int.class}, " ", 16));
-            String mappedFromEnv = (String) invokeStatic("readSystemPropertySanitized", new Class<?>[]{String.class, int.class}, "os", 32);
-            assertNotNull(mappedFromEnv);
-            assertFalse(mappedFromEnv.isBlank());
-
-            String fallbackEnv = (String) invokeStatic("readSystemPropertyOrEnvSanitized", new Class<?>[]{String.class, String.class, int.class}, "missing.property", "OS", 32);
-            assertNotNull(fallbackEnv);
-            assertFalse(fallbackEnv.isBlank());
-
-            String preferredPropertyValue = (String) invokeStatic("readSystemPropertyOrEnvSanitized", new Class<?>[]{String.class, String.class, int.class}, "os", " ", 32);
-            assertEquals(mappedFromEnv, preferredPropertyValue);
+            Field environmentField = WidgetSyncServlet.class.getDeclaredField("ENV");
+            environmentField.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            Map<String, String> environment = (Map<String, String>) environmentField.get(null);
+            String environmentKey = "SIM_UNIT_TEST_LOOKUP";
+            String previousValue = environment.put(environmentKey, "synthetic-setting");
+            try {
+                String mappedFromEnv = (String) invokeStatic("readSystemPropertySanitized", new Class<?>[]{String.class, int.class}, "sim.unit.test.lookup", 32);
+                assertEquals("synthetic-setting", mappedFromEnv);
+                String fallbackEnv = (String) invokeStatic("readSystemPropertyOrEnvSanitized", new Class<?>[]{String.class, String.class, int.class}, "missing.property", environmentKey, 32);
+                assertEquals(mappedFromEnv, fallbackEnv);
+                String preferredPropertyValue = (String) invokeStatic("readSystemPropertyOrEnvSanitized", new Class<?>[]{String.class, String.class, int.class}, "sim.unit.test.lookup", " ", 32);
+                assertEquals(mappedFromEnv, preferredPropertyValue);
+            } finally {
+                if (previousValue == null) environment.remove(environmentKey);
+                else environment.put(environmentKey, previousValue);
+            }
 
             assertNull(invokeStatic("readEnvSanitized", new Class<?>[]{String.class, int.class}, " ", 16));
 
@@ -974,7 +979,7 @@ class WidgetSyncServletTest {
 
             assertEquals("abcd", invokeStatic("sanitizeConfigToken", new Class<?>[]{String.class, int.class}, "abcd1234", 4));
 
-            Class<?> statusClass = Class.forName("com.sim.chatserver.web.admin.WidgetSyncServlet$WidgetSyncStatus");
+            Class<?> statusClass = WidgetSyncStatus.class;
             Constructor<?> ctor = statusClass.getDeclaredConstructor(String.class, String.class, boolean.class, boolean.class, String.class);
             ctor.setAccessible(true);
             Object status = ctor.newInstance("widget-1", "table_1", true, false, "done");
@@ -1212,6 +1217,59 @@ class WidgetSyncServletTest {
                 return value;
             }
         }
+
+            @Test
+            void metadataNormalizationIsOptInAndRetainsOriginalChatValues() throws Exception {
+                String previous = System.getProperty("sim.widget.metadata.enabled");
+                try {
+                    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                    var input = mapper.createObjectNode().put("id", "local-chat").put("prompt", "original prompt")
+                            .put("response", "original response").put("session_id", "local-session")
+                            .put("createdAt", "2026-11-13T10:00:00Z")
+                            .put("connection_information", "{\"username\":\"nested\",\"host\":\"https://local.test\",\"ip\":\"192.0.2.50\"}");
+                    System.setProperty("sim.widget.metadata.enabled", "false");
+                    JsonObject disabled = (JsonObject) invoke("toFlatSyncObject", new Class<?>[]{com.fasterxml.jackson.databind.JsonNode.class}, input);
+                    assertFalse(disabled.containsKey(WidgetSyncMetadata.FIELD));
+                    assertEquals("", disabled.getString("username"));
+                    System.setProperty("sim.widget.metadata.enabled", "true");
+                    JsonObject enabled = (JsonObject) invoke("toFlatSyncObject", new Class<?>[]{com.fasterxml.jackson.databind.JsonNode.class}, input);
+                    assertEquals("nested", enabled.getString("username"));
+                    assertEquals("original prompt", enabled.getString("prompt"));
+                    assertEquals("original response", enabled.getString("response_text"));
+                    assertEquals("local-session", enabled.getString("session_id"));
+                    assertEquals("2026-11-13T10:00:00Z", enabled.getString("created_at"));
+                    assertEquals("parsed", enabled.getJsonObject(WidgetSyncMetadata.FIELD).getString("status"));
+                    assertFalse(enabled.toString().contains("192.0.2.50"));
+                    @SuppressWarnings("unchecked")
+                    List<ChatUpsertRow> rows = (List<ChatUpsertRow>) invoke("toChatUpsertRows", new Class<?>[]{List.class}, List.of(enabled));
+                    assertEquals("parsed", rows.get(0).metadata.getString("status"));
+                } finally {
+                    if (previous == null) System.clearProperty("sim.widget.metadata.enabled");
+                    else System.setProperty("sim.widget.metadata.enabled", previous);
+                }
+            }
+
+            @Test
+            void metadataConflictAndMalformedInputDoNotOverwriteLegacyIdentityOrDropChats() throws Exception {
+                String previous = System.getProperty("sim.widget.metadata.enabled");
+                try {
+                    System.setProperty("sim.widget.metadata.enabled", "true");
+                    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                    var input = mapper.createObjectNode().put("id", "local-chat").put("username", "legacy")
+                            .put("connection_information", "{\"username\":\"nested\"}");
+                    JsonObject conflict = (JsonObject) invoke("toFlatSyncObject", new Class<?>[]{com.fasterxml.jackson.databind.JsonNode.class}, input);
+                    assertEquals("legacy", conflict.getString("username"));
+                    assertTrue(conflict.getJsonObject(WidgetSyncMetadata.FIELD).getBoolean("username_conflict"));
+                    input.put("connection_information", "{broken");
+                    JsonObject malformed = (JsonObject) invoke("toFlatSyncObject", new Class<?>[]{com.fasterxml.jackson.databind.JsonNode.class}, input);
+                    assertEquals("local-chat", malformed.getString("id"));
+                    assertEquals("legacy", malformed.getString("username"));
+                    assertEquals("malformed", malformed.getJsonObject(WidgetSyncMetadata.FIELD).getString("status"));
+                } finally {
+                    if (previous == null) System.clearProperty("sim.widget.metadata.enabled");
+                    else System.setProperty("sim.widget.metadata.enabled", previous);
+                }
+            }
 
             @Test
             @SuppressWarnings("unchecked")
@@ -2297,9 +2355,8 @@ class WidgetSyncServletTest {
 
                 @Test
                 @SuppressWarnings("unchecked")
-                @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
                 void buildAuthCandidates_skipsBlankNormalizedRawValueEvenWhenTokenPresent() throws Exception {
-                Class<?> resolvedType = Class.forName("com.sim.chatserver.service.ApiAuthResolver$ResolvedApiAuth");
+                Class<?> resolvedType = ResolvedApiAuth.class;
                 Constructor<?> constructor = resolvedType.getDeclaredConstructor(String.class, String.class, String.class, String.class);
                 constructor.setAccessible(true);
 

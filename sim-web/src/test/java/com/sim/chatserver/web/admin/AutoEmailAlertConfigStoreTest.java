@@ -25,6 +25,20 @@ import org.junit.jupiter.api.Test;
  class AutoEmailAlertConfigStoreTest {
 
     @Test
+    void updateHealthStateRejectsAMissingSingletonRow() throws Exception {
+        var dataSource = mock(DataSource.class);
+        var connection = mock(Connection.class);
+        var statement = mock(PreparedStatement.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.prepareStatement(anyString())).thenReturn(statement);
+        when(statement.executeUpdate()).thenReturn(0);
+        var store = new AutoEmailAlertConfigStore(dataSource);
+        Instant now = Instant.parse("2026-12-17T12:00:00Z");
+        org.junit.jupiter.api.Assertions.assertThrows(SQLException.class,
+                () -> store.updateHealthState(now, "DOWN", now, null, now));
+    }
+
+    @Test
     void updateHealthState_andUpdateTermState_executeAndNormalizeInputs() throws Exception {
         DataSource ds = mock(DataSource.class);
         Connection c1 = mock(Connection.class);
@@ -35,6 +49,7 @@ import org.junit.jupiter.api.Test;
         when(ds.getConnection()).thenReturn(c1, c2);
         when(c1.prepareStatement(anyString())).thenReturn(ps1);
         when(c2.prepareStatement(anyString())).thenReturn(ps2);
+        when(ps1.executeUpdate()).thenReturn(1);
 
         AutoEmailAlertConfigStore store = new AutoEmailAlertConfigStore(ds);
         Instant now = Instant.parse("2026-08-07T12:10:00Z");

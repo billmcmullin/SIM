@@ -118,7 +118,7 @@ public class WorkspaceClient {
     private static final String JSON_FIELD_ERROR = CommonLiteralConstants.KEY_ERROR;
     private static final String JSON_FIELD_DETAIL = "detail";
     private static final String JSON_FIELD_CODE = "code";
-    private static final String JSON_FIELD_TYPE = "type";
+    private static final String JSON_FIELD_TYPE = CommonLiteralConstants.KEY_TYPE;
     private static final String JSON_FIELD_REASON = "reason";
     private static final String LOG_KV_STATUS = CommonLiteralConstants.LOG_KV_STATUS;
     private static final String LOG_KV_ATTEMPT = "attempt=";

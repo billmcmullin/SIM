@@ -255,17 +255,16 @@ import com.sim.chatserver.widget.WidgetEntry;
         }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void privateHelpers_coverIdentifierSanitizeAndMetadataFailure() throws Exception {
         DashboardNewUsersDrilldownQueryService service =
                 new DashboardNewUsersDrilldownQueryService(mock(AppDataSourceHolder.class), Logger.getLogger("test"));
 
-        assertEquals("widget", invoke(service, "sanitizeWidgetTableName", new Class[]{String.class}, (Object) null));
-        assertEquals("widget", invoke(service, "sanitizeWidgetTableName", new Class[]{String.class}, ""));
-        assertEquals("w_123_bad___", invoke(service, "sanitizeWidgetTableName", new Class[]{String.class}, "123-bad.!@"));
+        assertEquals("widget", com.sim.chatserver.util.DashboardDbUtil.sanitizeWidgetTableName(null));
+        assertEquals("widget", com.sim.chatserver.util.DashboardDbUtil.sanitizeWidgetTableName(""));
+        assertEquals("w_123_bad___", com.sim.chatserver.util.DashboardDbUtil.sanitizeWidgetTableName("123-bad.!@"));
 
         String sixtyFiveChars = "a".repeat(65);
-        String sanitized = (String) invoke(service, "sanitizeWidgetTableName", new Class[]{String.class}, sixtyFiveChars);
+        String sanitized = com.sim.chatserver.util.DashboardDbUtil.sanitizeWidgetTableName(sixtyFiveChars);
         assertEquals(60, sanitized.length());
 
         assertEquals("\"a\"\"b\"", invoke(service, "quoteIdentifier", new Class[]{String.class}, "a\"b"));
@@ -274,7 +273,8 @@ import com.sim.chatserver.widget.WidgetEntry;
 
         Connection badConn = mock(Connection.class);
         when(badConn.getMetaData()).thenThrow(new SQLException("metadata failure"));
-        boolean exists = (Boolean) invoke(service, "tableExists", new Class[]{Connection.class, String.class}, badConn, "widget");
+        boolean exists = com.sim.chatserver.web.dashboard.sessions.DashboardSessionDataUtil.tableExists(
+            badConn, "widget", Logger.getLogger("test"));
         assertFalse(exists);
     }
 

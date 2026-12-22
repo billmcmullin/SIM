@@ -215,7 +215,7 @@ final class ForumDatabaseExplorerService {
         private static final String TOKEN_QNA = "qna";
         private static final String TOKEN_RECORD_ID = "record_id";
         private static final String TOKEN_FULLNAME = "fullname";
-        private static final String TOKEN_LABEL = "label";
+        private static final String TOKEN_LABEL = CommonLiteralConstants.HTML_TAG_LABEL;
         private static final String TOKEN_USER_NAME = "user_name";
         private static final String TOKEN_AUTHOR_NAME = "author_name";
         private static final String TOKEN_CREATED_BY_USER = "created_by_user";
@@ -249,7 +249,7 @@ final class ForumDatabaseExplorerService {
         private static final String KEY_UPDATED_BY = "updatedBy";
         private static final String WILDCARD_ALL = "%";
         private static final String KEY_ENTITY = "entity";
-        private static final String PARAM_ACTION = "action";
+        private static final String PARAM_ACTION = CommonLiteralConstants.KEY_ACTION;
         private static final String PARAM_PASSWORD = com.sim.chatserver.util.CommonLiteralConstants.KEY_PASSWORD;
         private static final String PARAM_DISCUSSION_ID = "discussionId";
         private static final String PARAM_CONVERSATION_ID = "conversationId";
@@ -375,7 +375,7 @@ final class ForumDatabaseExplorerService {
         private static final String VALUE_YES = com.sim.chatserver.util.CommonLiteralConstants.VALUE_YES;
         private static final String VALUE_NO = "no";
         private static final String VALUE_ON = "on";
-        private static final String VALUE_OFF = "off";
+        private static final String VALUE_OFF = com.sim.chatserver.util.CommonLiteralConstants.VALUE_OFF;
         private static final String DB_TYPE_POSTGRES = "postgres";
         private static final String DB_TYPE_MYSQL = "mysql";
         private static final String SQL_CAST_PREFIX = "CAST(";

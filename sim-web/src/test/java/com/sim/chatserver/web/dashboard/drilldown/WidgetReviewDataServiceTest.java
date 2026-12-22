@@ -78,7 +78,6 @@ class WidgetReviewDataServiceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void handleGet_snapshotSelection_filtersAndPaginatesRows() throws Exception {
         WidgetReviewDataService service = new WidgetReviewDataService();
         HttpServletRequest req = mock(HttpServletRequest.class);
@@ -125,7 +124,42 @@ class WidgetReviewDataServiceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
+    void sessionSnapshotMetadataLinksKeepTheRowWidgetAndRequireAConfiguredAdmin() throws Exception {
+        for (String mode : List.of("ADMIN", "USER", "UNBOUND")) {
+            var service = new WidgetReviewDataService();
+            var request = mock(HttpServletRequest.class);
+            var session = mock(HttpSession.class);
+            var context = mock(jakarta.servlet.ServletContext.class);
+            var snapshots = List.of(
+                    new TermChatSnapshot("Session", "embed-a", "shared-chat", "Question A", "Answer A", null, "native-session"),
+                    new TermChatSnapshot("Session", "embed-b", "shared-chat", "Question B", "Answer B", null, "native-session"));
+            when(request.getSession(false)).thenReturn(session);
+            when(session.getAttribute("user")).thenReturn("operator");
+            when(session.getAttribute("role")).thenReturn("USER".equals(mode) ? "USER" : "ADMIN");
+            when(request.getServletContext()).thenReturn(context);
+            when(request.getContextPath()).thenReturn("/sim");
+            if (!"UNBOUND".equals(mode)) {
+                when(context.getAttribute(com.sim.chatserver.web.interaction.PublicInteractionViewServlet.BINDING_ATTRIBUTE))
+                        .thenReturn(com.sim.chatserver.web.interaction.PublicInteractionViewServlet.reviewSelectionBinding(
+                                mock(com.sim.chatserver.service.identity.PublicInteractionViewService.class), "customer-a"));
+            }
+            for (var snapshot : snapshots) {
+                var row = ((jakarta.json.JsonObjectBuilder) invokeObject(service, "snapshotRow",
+                        new Class<?>[]{HttpServletRequest.class, String.class, TermChatSnapshot.class, String.class, String.class},
+                        request, "sel-snap", snapshot, "Widget display label", "Friendly session label")).build();
+                assertEquals("native-session", row.getString("sessionId"));
+                assertEquals("Friendly session label", row.getString("sessionIdDisplay"));
+                if ("ADMIN".equals(mode)) {
+                    assertEquals("/sim/dashboard/widgets/interaction-context?selectionId=sel-snap&chatId=shared-chat&widgetId="
+                            + row.getString("widgetId"), row.getString("interactionContextUrl"));
+                } else {
+                    org.junit.jupiter.api.Assertions.assertFalse(row.containsKey("interactionContextUrl"));
+                }
+            }
+        }
+    }
+
+    @Test
     void handleGet_dbSelectionWithoutChatIds_returnsBadRequest() throws Exception {
         WidgetReviewDataService service = new WidgetReviewDataService();
         HttpServletRequest req = mock(HttpServletRequest.class);
@@ -161,12 +195,11 @@ class WidgetReviewDataServiceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void parseAndIdentifierHelpers_coverSafetyAndDefaults() throws Exception {
         WidgetReviewDataService service = new WidgetReviewDataService();
 
-        assertEquals("widget", invokeString(service, "sanitizeWidgetTableName", new Class<?>[]{String.class}, (Object) null));
-        String normalized = invokeString(service, "sanitizeWidgetTableName", new Class<?>[]{String.class}, "1 bad-id");
+        assertEquals("widget", com.sim.chatserver.util.DashboardDbUtil.sanitizeWidgetTableName(null));
+        String normalized = com.sim.chatserver.util.DashboardDbUtil.sanitizeWidgetTableName("1 bad-id");
         assertTrue(normalized.startsWith("w_"));
 
         assertEquals("\"good_name\"",
@@ -304,12 +337,12 @@ class WidgetReviewDataServiceTest {
             String prompt,
             String response,
             String date) throws Exception {
-        Class<?> searchTermsClass = Class.forName("com.sim.chatserver.web.dashboard.widgets.WidgetReviewStartServlet$SearchTerms");
+        Class<?> searchTermsClass = com.sim.chatserver.web.dashboard.widgets.SearchTerms.class;
         Constructor<?> searchTermsCtor = searchTermsClass.getDeclaredConstructor(String.class, String.class, String.class);
         searchTermsCtor.setAccessible(true);
         Object searchTerms = searchTermsCtor.newInstance(global, prompt, response);
 
-        Class<?> selectionClass = Class.forName("com.sim.chatserver.web.dashboard.widgets.WidgetReviewStartServlet$Selection");
+        Class<?> selectionClass = Selection.class;
         Constructor<?> selectionCtor = selectionClass.getDeclaredConstructor(
                 String.class,
                 String.class,

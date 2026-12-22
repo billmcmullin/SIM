@@ -1,5 +1,9 @@
 target/
 docs/static-analysis/
+docs/chat-review-consistency
+docs/chat-identity-metadata
+docs/chat-export/
+docs/ida-availability/
 .idea/
 .jtest/
 .project

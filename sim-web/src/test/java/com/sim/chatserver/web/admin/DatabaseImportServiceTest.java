@@ -378,7 +378,6 @@ class DatabaseImportServiceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void helperNormalizers_coverSyncUrlSqlTypeAndColumnRules() throws Exception {
         DatabaseImportService service = new DatabaseImportService();
 
@@ -395,7 +394,7 @@ class DatabaseImportServiceTest {
         assertEquals(Types.INTEGER, sanitizeSqlType.invoke(service, Types.INTEGER));
         assertEquals(Types.VARCHAR, sanitizeSqlType.invoke(service, Integer.MIN_VALUE));
 
-        Class<?> columnInfoClass = Class.forName("com.sim.chatserver.web.admin.DatabaseImportService$ColumnInfo");
+        Class<?> columnInfoClass = ColumnInfo.class;
         Constructor<?> columnInfoCtor = columnInfoClass.getDeclaredConstructor(int.class, boolean.class);
         columnInfoCtor.setAccessible(true);
         Object nonNullableText = columnInfoCtor.newInstance(Types.VARCHAR, false);
@@ -432,7 +431,6 @@ class DatabaseImportServiceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void replaceTableData_whenNoMatchingColumns_throwsImportException() throws Exception {
         DatabaseImportService service = new DatabaseImportService();
         Connection conn = mock(Connection.class);
@@ -449,7 +447,7 @@ class DatabaseImportServiceTest {
         when(columnsRs.getInt("NULLABLE")).thenReturn(ResultSetMetaData.columnNullable);
         when(columnsRs.wasNull()).thenReturn(false);
 
-        Class<?> csvType = Class.forName("com.sim.chatserver.web.admin.DatabaseImportService$CsvTableData");
+        Class<?> csvType = CsvTableData.class;
         Constructor<?> csvCtor = csvType.getDeclaredConstructor(List.class, List.class);
         csvCtor.setAccessible(true);
         Object csv = csvCtor.newInstance(
@@ -471,7 +469,6 @@ class DatabaseImportServiceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void replaceTableData_whenRowsAreValid_insertsAndReturnsCount() throws Exception {
         DatabaseImportService service = new DatabaseImportService();
         Connection conn = mock(Connection.class);
@@ -494,7 +491,7 @@ class DatabaseImportServiceTest {
         when(columnsRs.wasNull()).thenReturn(false);
         when(insertPs.executeBatch()).thenReturn(new int[]{1, 1});
 
-        Class<?> csvType = Class.forName("com.sim.chatserver.web.admin.DatabaseImportService$CsvTableData");
+        Class<?> csvType = CsvTableData.class;
         Constructor<?> csvCtor = csvType.getDeclaredConstructor(List.class, List.class);
         csvCtor.setAccessible(true);
         Object csv = csvCtor.newInstance(
@@ -542,7 +539,6 @@ class DatabaseImportServiceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void normalizeZipWidgetTables_whenMappedTablesOverlap_mergesRows() throws Exception {
         DatabaseImportService service = new DatabaseImportService();
         Connection conn = mock(Connection.class);
@@ -560,7 +556,7 @@ class DatabaseImportServiceTest {
         when(widgetRs.next()).thenReturn(true, true, false);
         when(widgetRs.getString("widget_id")).thenReturn("widget-1", "widget_1");
 
-        Class<?> csvType = Class.forName("com.sim.chatserver.web.admin.DatabaseImportService$CsvTableData");
+        Class<?> csvType = CsvTableData.class;
         Constructor<?> csvCtor = csvType.getDeclaredConstructor(List.class, List.class);
         csvCtor.setAccessible(true);
         Object csvA = csvCtor.newInstance(List.of("chat_id", "prompt"), List.of(List.of("a", "p1")));

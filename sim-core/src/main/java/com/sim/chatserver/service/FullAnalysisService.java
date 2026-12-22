@@ -196,7 +196,7 @@ public final class FullAnalysisService implements AutoCloseable {
     private static final String TEXT_FULL_ANALYSIS_WORKER_STOPPED_JOB_0_CAUSE_1 = "Full Analysis worker stopped job={0} cause={1}";
     private static final String TEXT_WORKER_STOPPED_NO_AUTOMATIC_RESUBMISSION_WAS_MADE_REVIEW_SIM_AND = "Worker stopped. No automatic resubmission was made. Review SIM and upstream logs before manually continuing.";
     private static final String TEXT_UNABLE_TO_PERSIST_STOPPED_FULL_ANALYSIS_STATE_JOB_0 = "Unable to persist stopped Full Analysis state job={0}";
-    private static final String TEXT_SHA_256 = "SHA-256";
+    private static final String TEXT_SHA_256 = com.sim.chatserver.util.CommonLiteralConstants.DIGEST_SHA_256;
 
     private static final Logger LOG = Logger.getLogger(FullAnalysisService.class.getCanonicalName());
     private static final String JOBS = "full-analysis-job";

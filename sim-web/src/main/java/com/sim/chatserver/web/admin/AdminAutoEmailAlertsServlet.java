@@ -46,6 +46,7 @@ public class AdminAutoEmailAlertsServlet extends HttpServlet {
     @Override
     public void init() throws ServletException {
         super.init();
+        com.sim.chatserver.util.ServerDiagnosticsLog.initialize();
         synchronized (INIT_LOCK) {
             if (lookupConfigStore() != null && lookupScheduler() != null) {
                 return;
@@ -78,8 +79,15 @@ public class AdminAutoEmailAlertsServlet extends HttpServlet {
         }
 
         try {
+            if ("true".equals(req.getParameter("monitorStatus"))) {
+                writeJson(resp, HttpServletResponse.SC_OK, Json.createObjectBuilder()
+                        .add(com.sim.chatserver.util.CommonLiteralConstants.KEY_STATUS, "ok")
+                        .add("monitor", cachedMonitorStatus()).build());
+                return;
+            }
             AutoEmailAlertConfig cfg = configStore().load();
-            writeJson(resp, HttpServletResponse.SC_OK, toResponseJson(cfg));
+            writeJson(resp, HttpServletResponse.SC_OK, Json.createObjectBuilder(toResponseJson(cfg))
+                    .add("monitor", cachedMonitorStatus()).build());
         } catch (SQLException e) {
             log.log(Level.WARNING, "Failed to load automatic email alert config.", e);
             writeError(resp, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Unable to load automatic email alert config.");
@@ -87,6 +95,53 @@ public class AdminAutoEmailAlertsServlet extends HttpServlet {
             log.log(Level.WARNING, "Automatic email alert config store is not initialized.", e);
             writeError(resp, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Automatic email alert configuration is not initialized.");
         }
+    }
+
+    private JsonObject cachedMonitorStatus() {
+        Object component = getServletContext() == null ? null : getServletContext().getAttribute(SCHEDULER_ATTR);
+        AutoEmailAlertScheduler.MonitorStatus status = component instanceof AutoEmailAlertScheduler configured
+                ? configured.monitorStatus() : null;
+        if (status == null) {
+            return Json.createObjectBuilder().add("initialized", false).add("lastTickOutcome", "UNAVAILABLE")
+                    .add("logging", cachedLoggingStatus()).build();
+        }
+        return Json.createObjectBuilder()
+                .add("initialized", true)
+                .add("started", status.started())
+                .add("tickInProgress", status.tickInProgress())
+                .add("periodicTaskFailed", status.periodicTaskFailed())
+                .add("stale", status.stale())
+                .add("lastTickStartedAt", formatInstant(status.lastTickStartedAt()))
+                .add("lastTickFinishedAt", formatInstant(status.lastTickFinishedAt()))
+                .add("lastTickFailedAt", formatInstant(status.lastTickFailedAt()))
+                .add("lastTickOutcome", status.lastTickOutcome())
+                .add("lastTickFailureType", status.lastTickFailureType())
+                .add("healthWorkflow", cachedHealthWorkflow(status.healthWorkflow()))
+                .add("logging", cachedLoggingStatus())
+                .build();
+    }
+
+    private JsonObject cachedLoggingStatus() {
+        var status = com.sim.chatserver.util.ServerDiagnosticsLog.status();
+        return Json.createObjectBuilder().add("diagnostics", loggingSinkStatus(status.diagnostics()))
+                .add("operational", loggingSinkStatus(status.operational())).build();
+    }
+
+    private JsonObject loggingSinkStatus(com.sim.chatserver.util.ServerDiagnosticsLog.SinkStatus status) {
+        return Json.createObjectBuilder().add("enabled", status.enabled()).add("state", status.state())
+                .add("failureCount", status.failureCount()).add("writeCount", status.writeCount())
+                .add("lastWriteAt", formatInstant(status.lastWriteAt()))
+                .add("lastFailureAt", formatInstant(status.lastFailureAt()))
+                .add("errorType", status.errorType()).build();
+    }
+
+    private JsonObject cachedHealthWorkflow(HealthAlertJournal.Summary summary) {
+        if (summary == null) return Json.createObjectBuilder().add("available", false).build();
+        return Json.createObjectBuilder().add("available", true)
+                .add("pendingNotifications", summary.pendingNotifications())
+                .add("notificationAttention", summary.notificationAttention())
+                .add("rebootAttention", summary.rebootAttention())
+                .add("observedAt", formatInstant(summary.observedAt())).build();
     }
 
     @Override

@@ -6,7 +6,6 @@ import com.sim.chatserver.email.DbEmailConfigProvider;
 import com.sim.chatserver.email.EmailConfigResolver;
 import com.sim.chatserver.email.EmailConfigSource;
 import com.sim.chatserver.email.EmailAttachment;
-import com.sim.chatserver.email.EmailException;
 import com.sim.chatserver.email.EmailFactory;
 import com.sim.chatserver.email.EmailMessage;
 import com.sim.chatserver.email.EmailService;
@@ -18,6 +17,7 @@ import com.sim.chatserver.service.widget.WidgetAvailabilityResult;
 import com.sim.chatserver.term.TermDefinition;
 import com.sim.chatserver.term.TermsStore;
 import com.sim.chatserver.util.CommonLiteralConstants;
+import com.sim.chatserver.util.ServerDiagnosticsLog;
 import com.sim.chatserver.web.admin.AutoEmailAlertConfig;
 import com.sim.chatserver.widget.WidgetEntry;
 import com.sim.chatserver.widget.WidgetStore;
@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -56,7 +57,6 @@ import java.util.regex.Pattern;
 import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
-import software.amazon.awssdk.core.exception.SdkException;
 
 /**
  * Background scheduler that evaluates configured alert conditions and sends email notifications.
@@ -80,7 +80,6 @@ public class AutoEmailAlertScheduler {
     private static final String MSG_RESTART_ATTEMPTED_NOT_SUBMITTED = "Healthcheck offline automation attempted EC2 restart but it was not submitted.";
     private static final String MSG_PERSIST_HEALTH_STATE_FAILED = "Failed to persist health alert state.";
     private static final String MSG_HEALTH_EVALUATION_FAILED = "Health alert evaluation failed.";
-    private static final String MSG_LOAD_AWS_CONFIG_WITH_REASON = "Unable to load AWS config for automatic healthcheck restart: {0}";
     private static final String MSG_LOAD_AWS_CONFIG = "Unable to load AWS config for automatic healthcheck restart.";
     private static final String MSG_RESTART_SKIPPED_NO_AWS = "Automatic healthcheck restart skipped: no AWS config available.";
     private static final String MSG_RESTART_SKIPPED_INCOMPLETE_AWS = "Automatic healthcheck restart skipped: AWS region/instance/credentials are incomplete.";
@@ -136,6 +135,8 @@ public class AutoEmailAlertScheduler {
     private static final long MAX_HEALTH_ATTACHMENT_BYTES = 5L * 1024L * 1024L;
     private static final String STATUS_UP = "UP";
     private static final String STATUS_DOWN = com.sim.chatserver.util.CommonLiteralConstants.STATUS_DOWN;
+    private static final String STATUS_DISABLED = "DISABLED";
+    private static final String STATUS_CONFIG_ERROR = "CONFIG_ERROR";
     private static final String STATUS_OFFLINE = "OFFLINE";
     private static final String STATUS_ONLINE = "ONLINE";
     private static final String VALUE_UNKNOWN = CommonLiteralConstants.VALUE_UNKNOWN_UPPER;
@@ -209,7 +210,42 @@ public class AutoEmailAlertScheduler {
     private final AtomicBoolean started = new AtomicBoolean(false);
     private final Object lifecycleLock = new Object();
 
-    private ScheduledFuture<?> future;
+    private volatile ScheduledFuture<?> future;
+    private volatile Instant scheduledAt;
+    private volatile TickObservation tickObservation = new TickObservation(null, null, "NOT_STARTED");
+    private volatile OperationFailure lastFailure;
+    private volatile HealthAlertJournal.Summary journalSummary;
+
+    private record TickObservation(Instant startedAt, Instant finishedAt, String outcome) { }
+    private record OperationFailure(Instant at, String type) { }
+
+    record MonitorStatus(boolean started, boolean tickInProgress, boolean periodicTaskFailed, boolean stale,
+                         Instant lastTickStartedAt, Instant lastTickFinishedAt, Instant lastTickFailedAt,
+                         String lastTickOutcome, String lastTickFailureType, HealthAlertJournal.Summary healthWorkflow) { }
+
+    final MonitorStatus monitorStatus() {
+        TickObservation observation = tickObservation;
+        OperationFailure failure = lastFailure;
+        ScheduledFuture<?> task = future;
+        boolean running = started.get();
+        boolean inProgress = tickRunning.get();
+        Instant latest = inProgress ? observation.startedAt() : observation.finishedAt();
+        if (latest == null) latest = scheduledAt;
+        Instant now = Instant.now();
+        boolean stale = running && latest != null
+                && (now.isBefore(latest) || Duration.between(latest, now).getSeconds() > TICK_SECONDS * 4L);
+        return new MonitorStatus(running, inProgress,
+                task != null && task.isDone() && !task.isCancelled(), stale,
+                observation.startedAt(), observation.finishedAt(), failure == null ? null : failure.at(),
+                observation.outcome(), failure == null ? EMPTY : failure.type(), journalSummary);
+    }
+
+    private void logOperationalFailure(String message, Throwable failure) {
+        String type = failure.getClass().getSimpleName();
+        lastFailure = new OperationFailure(Instant.now(), type);
+        ServerDiagnosticsLog.operational(ServerDiagnosticsLog.Event.OPERATION_FAILED, null, null, failure.getClass());
+        log.log(Level.WARNING, message + " errorType={0}", type);
+    }
 
     private AutoEmailAlertScheduler(
             AutoEmailAlertConfigStore store,
@@ -275,9 +311,11 @@ public class AutoEmailAlertScheduler {
             if (!started.compareAndSet(false, true)) {
                 return;
             }
+            scheduledAt = Instant.now();
             future = scheduler.scheduleWithFixedDelay(this::runTickSafely, tickSeconds, tickSeconds, TimeUnit.SECONDS);
         }
         log.info(MSG_SCHEDULER_STARTED);
+        ServerDiagnosticsLog.operational(ServerDiagnosticsLog.Event.SCHEDULER_STARTED, null, null);
     }
 
     final void stop() {
@@ -293,6 +331,7 @@ public class AutoEmailAlertScheduler {
         }
         scheduler.shutdownNow();
         log.info(MSG_SCHEDULER_STOPPED);
+        ServerDiagnosticsLog.operational(ServerDiagnosticsLog.Event.SCHEDULER_STOPPED, null, null);
     }
 
     final TestEmailResult sendHealthTestEmail(AutoEmailAlertConfig cfg) {
@@ -337,16 +376,32 @@ public class AutoEmailAlertScheduler {
         if (!tickRunning.compareAndSet(false, true)) {
             return;
         }
-
+        TickObservation previous = tickObservation;
+        Instant tickStartedAt = Instant.now();
+        UUID tickId = UUID.randomUUID();
+        OperationFailure previousFailure = lastFailure;
+        String outcome = "ABORTED";
+        tickObservation = new TickObservation(tickStartedAt, previous.finishedAt(), "RUNNING");
         try (var taskLock = com.sim.chatserver.service.WorkflowRuntime.tryTaskLock(() -> dataSource, "automatic-alerts")) {
             if (taskLock == null) {
+                outcome = "LOCK_NOT_ACQUIRED";
                 return;
             }
             runTick();
-        } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException e) {
-            log.log(Level.WARNING, MSG_TICK_FAILED, e);
+            outcome = lastFailure == previousFailure ? "COMPLETED" : "FAILED";
+        } catch (RuntimeException e) {
+            outcome = "FAILED";
+            logOperationalFailure(MSG_TICK_FAILED, e);
         } finally {
+            tickObservation = new TickObservation(tickStartedAt, Instant.now(), outcome);
             tickRunning.set(false);
+            ServerDiagnosticsLog.Event event = switch (outcome) {
+                case "COMPLETED" -> ServerDiagnosticsLog.Event.TICK_COMPLETED;
+                case "FAILED" -> ServerDiagnosticsLog.Event.TICK_FAILED;
+                case "LOCK_NOT_ACQUIRED" -> ServerDiagnosticsLog.Event.LOCK_NOT_ACQUIRED;
+                default -> ServerDiagnosticsLog.Event.TICK_ABORTED;
+            };
+            ServerDiagnosticsLog.operational(event, null, tickId);
         }
     }
 
@@ -355,11 +410,12 @@ public class AutoEmailAlertScheduler {
         try {
             cfg = store.load();
         } catch (SQLException e) {
-            log.log(Level.WARNING, MSG_LOAD_CONFIG_FAILED, e);
+            logOperationalFailure(MSG_LOAD_CONFIG_FAILED, e);
             return;
         }
 
         if (cfg == null) {
+            logOperationalFailure(MSG_LOAD_CONFIG_FAILED, new IllegalStateException("Missing alert configuration"));
             return;
         }
 
@@ -373,78 +429,139 @@ public class AutoEmailAlertScheduler {
                 && isDue(cfg.getTermLastCheckedAt(), cfg.getTermCheckIntervalSeconds(), now)) {
             evaluateTermAlert(cfg, now);
         }
+        try { journalSummary = store.healthJournal().summary(now); }
+        catch (SQLException | RuntimeException failure) {
+            journalSummary = null;
+            logOperationalFailure("Health journal summary could not be refreshed.", failure);
+        }
     }
 
     private void evaluateHealthAlert(AutoEmailAlertConfig cfg, Instant now) {
         try {
             WidgetAvailabilityResult result = availabilityChecker.checkNow();
-            boolean up = result != null && result.available();
+            String status = effectiveHealthStatus(result);
+            HealthAlertJournal journal = store.healthJournal();
+            if (!STATUS_UP.equals(status) && !STATUS_DOWN.equals(status)) {
+                log.log(Level.WARNING, "Health monitor returned {0}; incident retained and automation skipped.", status);
+                if (cfg.getHealthOfflineSince() != null) journal.observe(cfg.getHealthOfflineSince(), status, now);
+                store.updateHealthState(now, status, cfg.getHealthOfflineSince(),
+                        cfg.getHealthLastAlertAt(), cfg.getHealthLastRestartAttemptAt());
+                return;
+            }
+            boolean up = STATUS_UP.equals(status);
 
             String previousStatus = cfg.getHealthLastStatus();
-            boolean wasDown = previousStatus != null && STATUS_DOWN.equalsIgnoreCase(previousStatus.trim());
+            boolean wasDown = cfg.getHealthOfflineSince() != null
+                    || previousStatus != null && STATUS_DOWN.equalsIgnoreCase(previousStatus.trim());
             Instant offlineSince = cfg.getHealthOfflineSince();
             Instant lastAlert = cfg.getHealthLastAlertAt();
             Instant restartAttemptAt = cfg.getHealthLastRestartAttemptAt();
             boolean offlineAlertWasSent = lastAlert != null;
 
             if (up) {
-                if (wasDown && offlineAlertWasSent) {
+                if (offlineSince != null) journal.observe(offlineSince, STATUS_UP, now);
+                if (wasDown && offlineSince != null && (offlineAlertWasSent || journal.mayNeedRecovery(offlineSince))) {
                     List<String> recipients = parseRecipients(cfg.getHealthRecipients());
                     if (!recipients.isEmpty()) {
-                        String subject = buildHealthRecoverySubject(cfg);
-                        String textBody = buildHealthRecoveryBody(cfg, result, now, offlineSince);
-                        String htmlBody = buildHealthRecoveryHtmlBody(cfg, result, now, offlineSince);
-                        sendEmail(recipients, subject, textBody, htmlBody, List.of());
+                        journal.enqueue(offlineSince, HealthAlertJournal.NoticeKind.RECOVERY,
+                                HealthAlertJournal.fingerprint(cfg), now, cfg.getHealthResendIntervalSeconds());
                     }
                 }
+                drainHealthOutbox(cfg, now, null);
                 offlineSince = null;
                 lastAlert = null;
                 restartAttemptAt = null;
             } else {
                 if (offlineSince == null) {
-                    offlineSince = now;
+                    offlineSince = store.beginHealthIncident(now);
                 }
+                journal.observe(offlineSince, STATUS_DOWN, now);
 
                 int delaySeconds = Math.max(0, cfg.getHealthOfflineDelaySeconds());
-
-                if (restartAttemptAt == null) {
-                    boolean restartDelayElapsed = secondsBetween(offlineSince, now) >= delaySeconds;
-                    if (restartDelayElapsed) {
-                        boolean restartSubmitted = attemptAutomaticAwsRestart(cfg, now, offlineSince, result);
+                boolean outageDelayElapsed = secondsBetween(offlineSince, now) >= delaySeconds;
+                if (outageDelayElapsed) {
+                    boolean resendElapsed = lastAlert == null
+                            || secondsBetween(lastAlert, now) >= Math.max(30, cfg.getHealthResendIntervalSeconds());
+                    if (resendElapsed) {
+                        List<String> recipients = parseRecipients(cfg.getHealthRecipients());
+                        if (!recipients.isEmpty()) {
+                            journal.enqueue(offlineSince, HealthAlertJournal.NoticeKind.OFFLINE,
+                                    HealthAlertJournal.fingerprint(cfg), now, cfg.getHealthResendIntervalSeconds());
+                        }
+                    }
+                    Instant accepted = drainHealthOutbox(cfg, now, offlineSince);
+                    if (accepted != null) lastAlert = accepted;
+                    if (restartAttemptAt == null) {
                         restartAttemptAt = now;
+                        store.updateHealthState(now, STATUS_DOWN, offlineSince, lastAlert, restartAttemptAt);
+                        UUID action = journal.claimRestart(offlineSince, now);
+                        if (action == null) {
+                            log.warning("Automatic reboot suppressed: durable outage claim already exists.");
+                            return;
+                        }
+                        var outcome = performAutomaticAwsRestart(cfg, now, offlineSince, result, action);
+                        journal.completeRestart(action, outcome, Instant.now());
+                        boolean restartSubmitted = outcome == HealthAlertJournal.RestartOutcome.SUBMITTED;
                         if (restartSubmitted) {
                             log.info(MSG_RESTART_SUBMITTED);
                         } else {
                             log.warning(MSG_RESTART_ATTEMPTED_NOT_SUBMITTED);
                         }
-                    }
-                } else {
-                    boolean postRestartDelayElapsed = secondsBetween(restartAttemptAt, now) >= delaySeconds;
-                    boolean resendElapsed = lastAlert == null
-                            || secondsBetween(lastAlert, now) >= Math.max(30, cfg.getHealthResendIntervalSeconds());
-
-                    if (postRestartDelayElapsed && resendElapsed) {
-                        List<String> recipients = parseRecipients(cfg.getHealthRecipients());
-                        if (!recipients.isEmpty()) {
-                            String subject = defaultIfBlank(cfg.getHealthSubject(), SUBJECT_HEALTH_OFFLINE_DEFAULT);
-                            String textBody = buildHealthBody(cfg, result, now, offlineSince);
-                            String htmlBody = buildHealthHtmlBody(cfg, result, now, offlineSince);
-                            List<EmailAttachment> attachments = resolveHealthAttachments(cfg);
-                            if (sendEmail(recipients, subject, textBody, htmlBody, attachments)) {
-                                lastAlert = now;
-                            }
-                        }
+                        return;
                     }
                 }
             }
 
-            String status = up ? STATUS_UP : STATUS_DOWN;
             store.updateHealthState(now, status, offlineSince, lastAlert, restartAttemptAt);
         } catch (SQLException e) {
-            log.log(Level.WARNING, MSG_PERSIST_HEALTH_STATE_FAILED, e);
+            logOperationalFailure(MSG_PERSIST_HEALTH_STATE_FAILED, e);
         } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException e) {
-            log.log(Level.WARNING, MSG_HEALTH_EVALUATION_FAILED, e);
+            logOperationalFailure(MSG_HEALTH_EVALUATION_FAILED, e);
         }
+    }
+
+    private Instant drainHealthOutbox(AutoEmailAlertConfig cfg, Instant now, Instant activeOfflineSince) {
+        Instant accepted = null;
+        try {
+            HealthAlertJournal journal = store.healthJournal();
+            String fingerprint = HealthAlertJournal.fingerprint(cfg);
+            for (int index = 0; index < 10; index++) {
+                HealthAlertJournal.Notice notice = journal.claimNext(fingerprint, now);
+                if (notice == null) break;
+                HealthAlertJournal.DeliveryOutcome outcome;
+                try {
+                    boolean recovery = notice.kind() == HealthAlertJournal.NoticeKind.RECOVERY;
+                    Instant observed = recovery ? notice.recoveredAt() : notice.queuedAt();
+                    String subject = recovery ? buildHealthRecoverySubject(cfg)
+                            : defaultIfBlank(cfg.getHealthSubject(), SUBJECT_HEALTH_OFFLINE_DEFAULT);
+                    String body = recovery ? buildHealthRecoveryBody(cfg, null, observed, notice.openedAt())
+                            : buildHealthBody(cfg, null, observed, notice.openedAt());
+                    String html = recovery ? buildHealthRecoveryHtmlBody(cfg, null, observed, notice.openedAt())
+                            : buildHealthHtmlBody(cfg, null, observed, notice.openedAt());
+                    outcome = sendEmailOutcome(parseRecipients(cfg.getHealthRecipients()), subject, body, html,
+                            recovery ? List.of() : resolveHealthAttachments(cfg));
+                } catch (RuntimeException failure) {
+                    logOperationalFailure(MSG_AUTO_EMAIL_SEND_FAILED, failure);
+                    outcome = HealthAlertJournal.DeliveryOutcome.RETRYABLE;
+                }
+                journal.completeNotice(notice, outcome, now);
+                if (outcome == HealthAlertJournal.DeliveryOutcome.ACCEPTED
+                        && notice.kind() == HealthAlertJournal.NoticeKind.OFFLINE && activeOfflineSince != null
+                        && notice.incidentId().equals(HealthAlertJournal.incidentId(activeOfflineSince))) accepted = now;
+            }
+        } catch (SQLException | RuntimeException failure) {
+            logOperationalFailure("Durable health notification processing failed.", failure);
+        }
+        return accepted;
+    }
+
+    private static String effectiveHealthStatus(WidgetAvailabilityResult result) {
+        if (result == null || result.status() == null) return VALUE_UNKNOWN;
+        String status = result.status().trim().toUpperCase(Locale.ROOT);
+        if (STATUS_DISABLED.equals(status) || STATUS_CONFIG_ERROR.equals(status)) return status;
+        if (STATUS_UP.equals(status) && result.available()) return STATUS_UP;
+        if (STATUS_DOWN.equals(status) && !result.available()) return STATUS_DOWN;
+        return VALUE_UNKNOWN;
     }
 
     private final boolean rebootEc2InstanceForHealthcheck(String region,
@@ -465,22 +582,28 @@ public class AutoEmailAlertScheduler {
             Instant offlineSince,
             WidgetAvailabilityResult result
     ) {
+            return performAutomaticAwsRestart(cfg, now, offlineSince, result, null)
+                == HealthAlertJournal.RestartOutcome.SUBMITTED;
+            }
+
+            private HealthAlertJournal.RestartOutcome performAutomaticAwsRestart(
+                AutoEmailAlertConfig cfg, Instant now, Instant offlineSince,
+                WidgetAvailabilityResult result, UUID action
+            ) {
         ServerConfig awsCfg;
         try {
             awsCfg = loadAwsConfigForHealthcheck();
         } catch (SQLException ex) {
-            log.log(Level.WARNING,
-                    MSG_LOAD_AWS_CONFIG_WITH_REASON,
-                    defaultIfBlank(ex.getMessage(), ex.getClass().getSimpleName()));
-            return false;
-        } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException ex) {
-            log.log(Level.WARNING, MSG_LOAD_AWS_CONFIG, ex);
-            return false;
+            logOperationalFailure(MSG_LOAD_AWS_CONFIG, ex);
+            return HealthAlertJournal.RestartOutcome.FAILED_CONFIG;
+        } catch (RuntimeException ex) {
+            logOperationalFailure(MSG_LOAD_AWS_CONFIG, ex);
+            return HealthAlertJournal.RestartOutcome.FAILED_CONFIG;
         }
 
         if (awsCfg == null) {
             log.warning(MSG_RESTART_SKIPPED_NO_AWS);
-            return false;
+            return HealthAlertJournal.RestartOutcome.SKIPPED_CONFIG;
         }
 
         String region = trimToNull(awsCfg.getAwsRegion());
@@ -490,14 +613,21 @@ public class AutoEmailAlertScheduler {
 
         if (!hasText(region) || !hasText(instanceId) || !hasText(accessKeyId) || !hasText(secretAccessKey)) {
             log.warning(MSG_RESTART_SKIPPED_INCOMPLETE_AWS);
-            return false;
+            return HealthAlertJournal.RestartOutcome.SKIPPED_CONFIG;
         }
 
+        if (action != null) {
+            try { store.healthJournal().recordRestartTarget(action, region, instanceId, now); }
+            catch (SQLException failure) {
+                logOperationalFailure("Reboot target could not be recorded; remote action suppressed.", failure);
+                return HealthAlertJournal.RestartOutcome.FAILED_CONFIG;
+            }
+        }
         try {
             boolean restartSubmitted = rebootEc2InstanceForHealthcheck(region, accessKeyId, secretAccessKey, instanceId);
             if (!restartSubmitted) {
                 log.warning(MSG_RESTART_SKIPPED_NOT_SUBMITTED);
-                return false;
+                return HealthAlertJournal.RestartOutcome.SKIPPED_CONFIG;
             }
             log.log(
                     Level.INFO,
@@ -510,10 +640,10 @@ public class AutoEmailAlertScheduler {
                         result == null ? VALUE_UNKNOWN : defaultIfBlank(result.status(), VALUE_UNKNOWN)
                     }
             );
-            return true;
-        } catch (SdkException | IllegalArgumentException | IllegalStateException ex) {
-            log.log(Level.WARNING, MSG_RESTART_FAILED, ex);
-            return false;
+            return HealthAlertJournal.RestartOutcome.SUBMITTED;
+        } catch (RuntimeException ex) {
+            logOperationalFailure(MSG_RESTART_FAILED, ex);
+            return HealthAlertJournal.RestartOutcome.UNKNOWN;
         }
     }
 
@@ -544,9 +674,9 @@ public class AutoEmailAlertScheduler {
 
             store.updateTermState(now, currentCount, lastAlert);
         } catch (SQLException e) {
-            log.log(Level.WARNING, MSG_TERM_STATE_FAILED, e);
+            logOperationalFailure(MSG_TERM_STATE_FAILED, e);
         } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException e) {
-            log.log(Level.WARNING, MSG_TERM_EVALUATION_FAILED, e);
+            logOperationalFailure(MSG_TERM_EVALUATION_FAILED, e);
         }
     }
 
@@ -593,11 +723,20 @@ public class AutoEmailAlertScheduler {
             String htmlBody,
             List<EmailAttachment> attachments
     ) {
+            return sendEmailOutcome(recipients, subject, textBody, htmlBody, attachments)
+                == HealthAlertJournal.DeliveryOutcome.ACCEPTED;
+            }
+
+            private HealthAlertJournal.DeliveryOutcome sendEmailOutcome(
+                List<String> recipients, String subject, String textBody, String htmlBody, List<EmailAttachment> attachments
+            ) {
+            boolean sending = false;
         try {
+                if (recipients.isEmpty()) return HealthAlertJournal.DeliveryOutcome.RETRYABLE;
             ResolvedEmailConfig resolved = EmailConfigResolver.resolveEffectiveConfig(dbEmailConfigProvider);
             if (!resolved.valid() || resolved.source() == EmailConfigSource.NONE) {
                 log.warning(MSG_AUTO_EMAIL_SKIPPED_NO_CONFIG);
-                return false;
+                return HealthAlertJournal.DeliveryOutcome.RETRYABLE;
             }
 
             EmailService service = EmailFactory.createForProvider(resolved);
@@ -614,11 +753,12 @@ public class AutoEmailAlertScheduler {
                     null,
                     safeAttachments);
 
+            sending = true;
             service.send(message);
-            return true;
-        } catch (EmailException | IllegalStateException | IllegalArgumentException e) {
-            log.log(Level.WARNING, MSG_AUTO_EMAIL_SEND_FAILED, e);
-            return false;
+            return HealthAlertJournal.DeliveryOutcome.ACCEPTED;
+        } catch (RuntimeException e) {
+            logOperationalFailure(MSG_AUTO_EMAIL_SEND_FAILED, e);
+            return sending ? HealthAlertJournal.DeliveryOutcome.UNKNOWN : HealthAlertJournal.DeliveryOutcome.RETRYABLE;
         }
     }
 

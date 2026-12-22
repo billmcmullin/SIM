@@ -10,9 +10,9 @@ import java.util.concurrent.Semaphore;
 
 public final class InferenceRequestGate {
     private static final String TEXT_ANOTHER_SIM_INFERENCE_REQUEST_IS_ACTIVE_FOR_THIS_SERVER_NO_REQUE = "Another SIM inference request is active for this server; no request was sent.";
-    private static final String TEXT_HTTPS = "https";
+    private static final String TEXT_HTTPS = com.sim.chatserver.util.CommonLiteralConstants.SCHEME_HTTPS;
     private static final String TEXT_EMPTY = ":";
-    private static final String TEXT_SHA_256 = "SHA-256";
+    private static final String TEXT_SHA_256 = com.sim.chatserver.util.CommonLiteralConstants.DIGEST_SHA_256;
     private static final String TEXT_INFERENCE = "inference:";
     private static final String TEXT_INFERENCE_IS_PAUSED_FOR_THIS_SERVER_AFTER_AN_UNCERTAIN_OR_INTERR = "Inference is paused for this server after an uncertain or interrupted request. Confirm upstream is idle before manually resuming Full Analysis.";
     private static final String TEXT_AN_INFERENCE_REQUEST_IS_ACTIVE_OR_ITS_OUTCOME_IS_UNCERTAIN_REVIE = "An inference request is active or its outcome is uncertain. Review upstream logs before confirming the server is idle.";

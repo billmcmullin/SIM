@@ -77,6 +77,19 @@ class WidgetHealthConfigStoreTest {
     }
 
     @Test
+    void loadPreservesPostgresBooleanValuesAndExistingAliases() throws Exception {
+        for (String value : new String[]{"t", "true", "1", "yes", "y", "T", "f", "false", "0", "no", "n", " F "}) {
+            ResultSet rows = mock(ResultSet.class);
+            when(statement.executeQuery()).thenReturn(rows);
+            when(rows.next()).thenReturn(true);
+            when(rows.getBytes("healthcheck_enabled")).thenReturn(bytes(value));
+            when(rows.getString("healthcheck_enabled")).thenReturn(value);
+            boolean expected = java.util.Set.of("t", "true", "1", "yes", "y").contains(value.trim().toLowerCase(java.util.Locale.ROOT));
+            assertEquals(expected, underTest.load().isHealthcheckEnabled(), "Stored boolean: " + value);
+        }
+    }
+
+    @Test
     void load_rowPresent_normalizesFields() throws Exception {
         PreparedStatement loadPs = mock(PreparedStatement.class);
         ResultSet rs = mock(ResultSet.class);

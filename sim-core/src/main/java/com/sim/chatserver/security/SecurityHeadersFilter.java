@@ -38,15 +38,15 @@ public class SecurityHeadersFilter implements Filter {
     private static final String STATIC_CACHE_CONTROL = "public, max-age=" + STATIC_CACHE_SECONDS + ", must-revalidate";
 
     private static final String DYNAMIC_CACHE_CONTROL = "no-store, no-cache, must-revalidate, max-age=0";
-        private static final String HEADER_X_CONTENT_TYPE_OPTIONS = "X-Content-Type-Options";
-        private static final String VALUE_NOSNIFF = "nosniff";
+        private static final String HEADER_X_CONTENT_TYPE_OPTIONS = CommonLiteralConstants.HEADER_X_CONTENT_TYPE_OPTIONS;
+        private static final String VALUE_NOSNIFF = CommonLiteralConstants.VALUE_NOSNIFF;
         private static final String HEADER_X_FRAME_OPTIONS = "X-Frame-Options";
         private static final String VALUE_DENY = "DENY";
-        private static final String HEADER_REFERRER_POLICY = "Referrer-Policy";
-        private static final String VALUE_NO_REFERRER = "no-referrer";
+        private static final String HEADER_REFERRER_POLICY = CommonLiteralConstants.HEADER_REFERRER_POLICY;
+        private static final String VALUE_NO_REFERRER = CommonLiteralConstants.REFERRER_POLICY_NO_REFERRER;
         private static final String HEADER_PERMISSIONS_POLICY = "Permissions-Policy";
         private static final String VALUE_PERMISSIONS_POLICY = "geolocation=(), microphone=(), camera=(), payment=(), usb=(), accelerometer=(), gyroscope=()";
-        private static final String HEADER_CONTENT_SECURITY_POLICY = "Content-Security-Policy";
+        private static final String HEADER_CONTENT_SECURITY_POLICY = CommonLiteralConstants.HEADER_CONTENT_SECURITY_POLICY;
         private static final String VALUE_CSP = "default-src 'self'; "
             + "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
             + "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
@@ -56,7 +56,7 @@ public class SecurityHeadersFilter implements Filter {
             + "frame-ancestors 'none'; "
             + "base-uri 'self'; "
             + "form-action 'self'";
-        private static final String HEADER_CACHE_CONTROL = "Cache-Control";
+        private static final String HEADER_CACHE_CONTROL = CommonLiteralConstants.HEADER_CACHE_CONTROL;
         private static final String HEADER_EXPIRES = "Expires";
         private static final String HEADER_PRAGMA = "Pragma";
         private static final String VALUE_NO_CACHE = "no-cache";

@@ -102,4 +102,27 @@ public class CustomerIdentityServiceTest
         assertTrue(writeEx.getCause() instanceof NotSerializableException);
     }
 
+    @Test
+    void defaultScopedAccessNeverFallsBackToLegacyNameOrSessionLookup() {
+        CustomerIdentityService service = new CustomerIdentityService();
+        try (MockedStatic<CustomerIdentityStore> store = Mockito.mockStatic(CustomerIdentityStore.class)) {
+            assertThrows(IllegalStateException.class, service::scopedIdentities);
+            store.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    void explicitScopedFactoryIsLazyAndDisabledWithoutLegacySchemaInitialization() {
+        var source = Mockito.mock(javax.sql.DataSource.class);
+        var scoped = CustomerIdentityStore.scopedIdentities(source,
+                com.sim.chatserver.service.identity.ScopedIdentityPolicy.disabled(), null, java.time.Clock.systemUTC());
+        var service = new CustomerIdentityService(scoped);
+        org.junit.jupiter.api.Assertions.assertSame(scoped, service.scopedIdentities());
+        var scope = new com.sim.chatserver.service.identity.ScopedIdentity.Scope("a".repeat(64), "embed", "customer", "session");
+        var actor = new com.sim.chatserver.service.identity.ScopedIdentity.Access("actor", "customer",
+                com.sim.chatserver.service.identity.ScopedIdentity.Role.ADMIN);
+        assertThrows(SecurityException.class, () -> service.scopedIdentities().find(actor, scope, java.time.Instant.now()));
+        Mockito.verifyNoInteractions(source);
+    }
+
 }

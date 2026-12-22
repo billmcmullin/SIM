@@ -9,6 +9,7 @@ import java.sql.Timestamp;
 import java.text.Normalizer;
 import java.time.DateTimeException;
 import java.time.Instant;
+import java.time.Clock;
 import java.time.ZoneOffset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -19,6 +20,10 @@ import java.util.regex.Pattern;
 
 import com.sim.chatserver.config.Database;
 import com.sim.chatserver.util.CommonLiteralConstants;
+import com.sim.chatserver.service.identity.ScopedIdentityPolicy;
+import com.sim.chatserver.service.identity.ScopedIdentityService;
+
+import javax.sql.DataSource;
 
 public final class CustomerIdentityStore {
 
@@ -254,6 +259,11 @@ public final class CustomerIdentityStore {
                 return rs.next() ? mapIdentity(rs) : null;
             }
         }
+    }
+
+    public static ScopedIdentityService scopedIdentities(DataSource dataSource, ScopedIdentityPolicy policy,
+            ScopedIdentityService.Verifier verifier, Clock clock) {
+        return new ScopedIdentityService(dataSource, policy, verifier, clock);
     }
 
     public static CustomerIdentity findByCanonicalEmail(String email) throws SQLException {

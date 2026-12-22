@@ -235,6 +235,18 @@ paths:
       tags: [admin]
       summary: Get automatic email alert configuration
       operationId: getAdminEmailAlerts
+      description: >-
+        Returns configuration and cached monitor state. With monitorStatus=true,
+        returns only status and monitor without reading the configuration database
+        or executing a probe, notification, or remediation. HTTP 200 means the
+        inspection succeeded, not that IDA or the scheduler is healthy.
+      parameters:
+        - name: monitorStatus
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
       responses:
         '200':
           description: Automatic email alert configuration and runtime state
@@ -731,11 +743,104 @@ components:
         termMessage:
           type: string
 
+    RetainedLoggingSinkStatus:
+      type: object
+      description: Cached immutable snapshot; inspection never waits for the filesystem writer lock.
+      properties:
+        enabled:
+          type: boolean
+        state:
+          type: string
+          enum: [DISABLED, UNINITIALIZED, READY, FAILED]
+        failureCount:
+          type: integer
+          format: int64
+        writeCount:
+          type: integer
+          format: int64
+        lastWriteAt:
+          type: string
+          description: UTC instant, or empty before a successful record write.
+        lastFailureAt:
+          type: string
+        errorType:
+          type: string
+          description: Last failure class only; no path, message, payload, or stack trace.
+
+    RetainedLoggingStatus:
+      type: object
+      properties:
+        diagnostics:
+          $ref: '#/components/schemas/RetainedLoggingSinkStatus'
+        operational:
+          $ref: '#/components/schemas/RetainedLoggingSinkStatus'
+
+    AutoEmailMonitorStatus:
+      type: object
+      description: >-
+        Process-local observation, not durable incident history or proof of email
+        delivery or application recovery. Only initialized and lastTickOutcome
+        are present when the scheduler is unavailable. Empty timestamps mean no
+        observation. A completed tick is not an assertion that IDA is healthy.
+      properties:
+        initialized:
+          type: boolean
+        started:
+          type: boolean
+        tickInProgress:
+          type: boolean
+        periodicTaskFailed:
+          type: boolean
+        stale:
+          type: boolean
+          description: Started worker has made no tick progress for over 120 seconds, or its clock moved backwards.
+        lastTickStartedAt:
+          type: string
+        lastTickFinishedAt:
+          type: string
+        lastTickFailedAt:
+          type: string
+          description: Most recent observed operation failure, retained across later successful ticks.
+        lastTickOutcome:
+          type: string
+          enum: [NOT_STARTED, RUNNING, COMPLETED, FAILED, ABORTED, LOCK_NOT_ACQUIRED, UNAVAILABLE]
+        lastTickFailureType:
+          type: string
+          description: Exception class name only; no raw message, stack, target URL, or credentials.
+        logging:
+          $ref: '#/components/schemas/RetainedLoggingStatus'
+        healthWorkflow:
+          type: object
+          description: >-
+            Cached durable-workflow counts across retained records, refreshed by
+            the worker, not by inspection. Check observedAt for freshness.
+            Unknown outcomes require reconciliation and are not automatically replayed.
+          properties:
+            available:
+              type: boolean
+            pendingNotifications:
+              type: integer
+              format: int64
+              description: PENDING, RETRY, or SENDING notices.
+            notificationAttention:
+              type: integer
+              format: int64
+              description: UNKNOWN, BLOCKED_CONFIG, or EXHAUSTED notices.
+            rebootAttention:
+              type: integer
+              format: int64
+              description: Claimed, skipped, config-failed, or uncertain reboot records; not an automatic retry count.
+            observedAt:
+              type: string
+              format: date-time
+
     AutoEmailAlertsResponse:
       allOf:
         - $ref: '#/components/schemas/StatusMessageResponse'
         - type: object
           properties:
+            monitor:
+              $ref: '#/components/schemas/AutoEmailMonitorStatus'
             healthEnabled:
               type: boolean
             healthCheckIntervalMinutes:
@@ -771,12 +876,16 @@ components:
 
             healthLastStatus:
               type: string
+              description: UP, DOWN, DISABLED, UNKNOWN, or CONFIG_ERROR; non-probe states do not resolve an open outage.
             healthLastCheckedAt:
               type: string
             healthOfflineSince:
               type: string
             healthLastAlertAt:
               type: string
+            healthLastRestartAttemptAt:
+              type: string
+              description: Consumed outage reboot claim, not proof of AWS acceptance or application recovery.
 
             termLastCheckedAt:
               type: string

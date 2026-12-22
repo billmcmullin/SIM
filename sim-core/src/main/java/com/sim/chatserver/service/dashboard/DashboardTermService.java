@@ -239,34 +239,7 @@ public class DashboardTermService {
     }
 
     private String resolveSnapshotTerm(String prompt, List<TermDefinition> activeTerms, List<Pattern> compiledPatterns) {
-        final String sanitizedPrompt = TextSanitizer.sanitizeForMatching(prompt);
-        TermDefinition bestTerm = null;
-        int bestStart = Integer.MAX_VALUE;
-
-        for (int i = 0; i < compiledPatterns.size(); i++) {
-            Pattern pattern = compiledPatterns.get(i);
-            if (pattern == null) {
-                continue;
-            }
-            try {
-                Matcher m = pattern.matcher(sanitizedPrompt);
-                if (!m.find()) {
-                    continue;
-                }
-                int start = m.start();
-                if (start < bestStart) {
-                    bestStart = start;
-                    bestTerm = activeTerms.get(i);
-                    if (bestStart == 0) {
-                        break;
-                    }
-                }
-            } catch (IllegalStateException ex) {
-                LOG.log(Level.FINE, MSG_TERM_PATTERN_EVALUATION_FAILED, ex);
-            }
-        }
-
-        return bestTerm != null ? bestTerm.getName() : OTHER_PARASOFT_LABEL;
+        return com.sim.chatserver.term.ChatTermClassifier.resolve(prompt, activeTerms, compiledPatterns);
     }
 
     final String toChartJson(TermSummary summary) {

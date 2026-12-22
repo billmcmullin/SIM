@@ -5,6 +5,11 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InvalidObjectException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -71,6 +76,52 @@ class FullAnalysisServletTest {
         servlet.doGet(request, response);
         verify(response).setStatus(404);
         assertFalse(out.toString(StandardCharsets.UTF_8).contains("private"));
+    }
+
+    @Test
+    void ioFailuresStayInsideTheServletWithoutExposingDetails() throws Exception {
+        FullAnalysisServlet servlet = spy(new FullAnalysisServlet());
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        HttpServletResponse unreadableResponse = response(out);
+        HttpServletRequest unreadableRequest = request("ADMIN", "{}");
+        when(unreadableRequest.getReader()).thenThrow(new IOException("private request details"));
+        assertDoesNotThrow(() -> servlet.doPost(unreadableRequest, unreadableResponse));
+        verify(unreadableResponse).setStatus(500);
+        assertEquals("", out.toString(StandardCharsets.UTF_8));
+        HttpServletResponse unwritableResponse = mock(HttpServletResponse.class);
+        when(unwritableResponse.getOutputStream()).thenThrow(new IOException("private response details"));
+        assertDoesNotThrow(() -> servlet.doPost(request("anonymous", "{}"), unwritableResponse));
+        verify(unwritableResponse).setStatus(500);
+        verify(servlet, never()).service();
+    }
+
+    @Test
+    void exportIoFailureDoesNotOverwriteAnAlreadyCommittedResponse() throws Exception {
+        for (boolean committed : new boolean[]{false, true}) {
+            FullAnalysisServlet servlet = spy(new FullAnalysisServlet());
+            FullAnalysisService service = mock(FullAnalysisService.class);
+            doReturn(service).when(servlet).service();
+            when(service.page(anyString(), eq("admin"), eq(0), eq(5))).thenReturn(Json.createObjectBuilder()
+                    .add("job", Json.createObjectBuilder()).add("total", 0).add("items", Json.createArrayBuilder()).build());
+            HttpServletRequest request = request("ADMIN", "{}");
+            when(request.getParameterValues("action")).thenReturn(new String[]{"export"});
+            when(request.getParameterValues("jobId")).thenReturn(new String[]{"00000000-0000-0000-0000-000000000001"});
+            HttpServletResponse response = mock(HttpServletResponse.class);
+            when(response.isCommitted()).thenReturn(committed);
+            when(response.getWriter()).thenThrow(new IOException("private export details"));
+            assertDoesNotThrow(() -> servlet.doGet(request, response));
+            if (committed) verify(response, never()).setStatus(500);
+            else verify(response).setStatus(500);
+        }
+    }
+
+    @Test
+    void servletDeserializationIsExplicitlyRejected() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream output = new ObjectOutputStream(bytes)) { output.writeObject(new FullAnalysisServlet()); }
+        try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            assertThrows(InvalidObjectException.class, input::readObject);
+        }
     }
 
     @Test

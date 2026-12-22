@@ -220,7 +220,7 @@ public class DashboardBootstrapServlet extends HttpServlet {
 
     private String formatTimestamp(Timestamp ts) {
         if (ts == null) {
-            return "Ã¢â‚¬â€";
+            return "\u2014";
         }
         return ts.toInstant()
                 .atZone(ZoneId.systemDefault())

@@ -249,7 +249,7 @@ public class DashboardSummaryMarkdownServlet extends HttpServlet {
     }
 
     private String summarySectionTitle(JsonObject meta, String legacyTitle) {
-        if (!DashboardDailySummaryStore.QUESTION_REVIEW_FORMAT.equals(readJsonString(meta, "format", "legacy"))) {
+        if (!DashboardDailySummaryStore.QUESTION_REVIEW_FORMAT.equals(readJsonString(meta, com.sim.chatserver.util.CommonLiteralConstants.PARAM_FORMAT, "legacy"))) {
             return legacyTitle;
         }
         return switch (legacyTitle) {
@@ -273,7 +273,7 @@ public class DashboardSummaryMarkdownServlet extends HttpServlet {
         if (com.sim.chatserver.util.CommonLiteralConstants.STATUS_RUNNING.equals(status) || "queued".equals(status)) {
             return "Summary is still generating. Wait for completion, then review low-performing areas and rerun checks.";
         }
-        if (DashboardDailySummaryStore.QUESTION_REVIEW_FORMAT.equals(readJsonString(meta, "format", "legacy"))) {
+        if (DashboardDailySummaryStore.QUESTION_REVIEW_FORMAT.equals(readJsonString(meta, com.sim.chatserver.util.CommonLiteralConstants.PARAM_FORMAT, "legacy"))) {
             return readJsonString(summary, "suggestedNextAction",
                     "No specific next action was returned. Review the detailed recommendations before making changes.");
         }

@@ -188,6 +188,13 @@
         </section>
 
         <section class="section">
+            <h2>Chat Search &amp; Export</h2>
+            <div id="chatSearchExportContent" class="chat-search-panel" aria-busy="false"></div>
+            <div id="chatSearchExportStatus" class="widget-message" role="status" aria-live="polite"></div>
+            <button type="button" id="chatSearchExportRetryBtn" class="ghost-btn" hidden>Retry</button>
+        </section>
+
+        <section class="section">
             <h2>Database Data Import</h2>
             <p>Upload a backup ZIP, run precheck, then import data.</p>
 
@@ -1068,6 +1075,7 @@
     <script defer src="${contextPath}/assets/js/admin_utils/email.js"></script>
     <script defer src="${contextPath}/assets/js/admin_utils/auto_email_alerts.js"></script>
     <script defer src="${contextPath}/assets/js/admin_utils/forum_db_explorer.js"></script>
+    <script defer src="${contextPath}/assets/js/admin_utils/chat_export.js"></script>
     <script defer src="${contextPath}/assets/js/admin_page.js"></script>
 </body>
 

@@ -74,7 +74,7 @@ public final class EncryptedDbConfigStore {
     private static final String ENC_PREFIX = "ENCv1:";
     private static final String EMPTY = "";
     private static final String VALUE_NULL_TEXT = "null";
-    private static final String ALGO_AES = "AES";
+    private static final String ALGO_AES = com.sim.chatserver.util.CommonLiteralConstants.CRYPTO_KEY_ALGORITHM_AES;
     private static final String ALGO_PBKDF2_HMAC_SHA256 = "PBKDF2WithHmacSHA256";
     private static final String AES_GCM_NOPADDING = "/GCM/NoPadding";
     private static final String DEFAULT_KDF_SALT = "sim-config-store-kdf-salt-v1";

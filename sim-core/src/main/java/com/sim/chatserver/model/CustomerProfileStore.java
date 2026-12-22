@@ -96,7 +96,7 @@ public final class CustomerProfileStore {
     private static final String ENC_PREFIX = "ENCv1:";
     private static final String COLUMN_TYPE_TEXT = "TEXT";
     private static final String COLUMN_TYPE_TIMESTAMPTZ = "TIMESTAMPTZ";
-    private static final String CRYPTO_ALGORITHM_AES = "AES";
+    private static final String CRYPTO_ALGORITHM_AES = com.sim.chatserver.util.CommonLiteralConstants.CRYPTO_KEY_ALGORITHM_AES;
     private static final String CIPHER_MODE_GCM_NO_PADDING = "/GCM/NoPadding";
     private static final String DEFAULT_AES_MODE = buildDefaultCipherTransformation();
     private static final Pattern CONTROL_CHARS = Pattern.compile(com.sim.chatserver.util.CommonLiteralConstants.REGEX_CONTROL_CHARS);

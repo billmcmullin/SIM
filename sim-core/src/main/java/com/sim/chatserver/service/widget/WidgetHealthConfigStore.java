@@ -32,7 +32,7 @@ public class WidgetHealthConfigStore {
     private static final Logger log = Logger.getLogger(WidgetHealthConfigStore.class.getCanonicalName());
     private static final String DEFAULT_HEALTHCHECK_URL = "http://anythingllm:3001/api/v1/system";
     private static final int DEFAULT_CHECK_INTERVAL_SECONDS = 300;
-    private static final String HTTP_METHOD_GET = "GET";
+    private static final String HTTP_METHOD_GET = CommonLiteralConstants.HTTP_METHOD_GET;
     private static final String HTTP_METHOD_HEAD = "HEAD";
     private static final String HTTP_METHOD_POST = com.sim.chatserver.util.CommonLiteralConstants.HTTP_METHOD_POST;
     private static final String HEADER_AUTHORIZATION = CommonLiteralConstants.HEADER_AUTHORIZATION;
@@ -77,10 +77,12 @@ public class WidgetHealthConfigStore {
     private static final String COL_UPDATED_BY = "updated_by";
     private static final String COL_UPDATED_AT = com.sim.chatserver.util.CommonLiteralConstants.SQL_COL_UPDATED_AT;
     private static final String BOOL_TRUE = CommonLiteralConstants.VALUE_TRUE;
+    private static final String BOOL_T = "t";
     private static final String BOOL_ONE = "1";
     private static final String BOOL_YES = CommonLiteralConstants.VALUE_YES;
     private static final String BOOL_Y = "y";
     private static final String BOOL_FALSE = CommonLiteralConstants.VALUE_FALSE;
+    private static final String BOOL_F = "f";
     private static final String BOOL_ZERO = "0";
     private static final String BOOL_NO = "no";
     private static final String BOOL_N = "n";
@@ -444,10 +446,10 @@ public class WidgetHealthConfigStore {
             return fallback;
         }
         text = text.trim().toLowerCase(Locale.ROOT);
-        if (BOOL_TRUE.equals(text) || BOOL_ONE.equals(text) || BOOL_YES.equals(text) || BOOL_Y.equals(text)) {
+        if (BOOL_TRUE.equals(text) || BOOL_T.equals(text) || BOOL_ONE.equals(text) || BOOL_YES.equals(text) || BOOL_Y.equals(text)) {
             return true;
         }
-        if (BOOL_FALSE.equals(text) || BOOL_ZERO.equals(text) || BOOL_NO.equals(text) || BOOL_N.equals(text)) {
+        if (BOOL_FALSE.equals(text) || BOOL_F.equals(text) || BOOL_ZERO.equals(text) || BOOL_NO.equals(text) || BOOL_N.equals(text)) {
             return false;
         }
         return fallback;

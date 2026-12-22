@@ -352,7 +352,8 @@ class AllSessionsServiceTest {
                     Mockito.eq(session),
                     Mockito.eq("Selected Session Chats"),
                     Mockito.anyList(),
-                    Mockito.eq("/chat-server/dashboard/sessions")))
+                    Mockito.eq("/chat-server/dashboard/sessions"),
+                    Mockito.eq("Sessions | Session: session-1")))
                     .thenReturn("selection-123");
 
             service.handlePost(req, resp);
@@ -430,7 +431,6 @@ class AllSessionsServiceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void applyActivityFilter_keepsExpectedRows() throws Exception {
         AllSessionsService service = new AllSessionsService();
 
@@ -454,7 +454,6 @@ class AllSessionsServiceTest {
     }
 
         @Test
-        @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
         void sessionSearchAndFormattingHelpers_coverAdditionalBranches() throws Exception {
         AllSessionsService service = new AllSessionsService();
 
@@ -508,7 +507,7 @@ class AllSessionsServiceTest {
         }
 
     private Object newSessionSummary(String sessionId, Instant lastSeen) throws Exception {
-        Class<?> summaryClass = Class.forName("com.sim.chatserver.web.dashboard.sessions.AllSessionsService$SessionSummary");
+        Class<?> summaryClass = SessionSummary.class;
         Constructor<?> ctor = summaryClass.getDeclaredConstructor(String.class);
         ctor.setAccessible(true);
         Object summary = ctor.newInstance(sessionId);
@@ -520,7 +519,7 @@ class AllSessionsServiceTest {
     }
 
     private Object newSessionLabel(String displayName, String email) throws Exception {
-        Class<?> labelClass = Class.forName("com.sim.chatserver.util.SessionLabelStore$SessionLabel");
+        Class<?> labelClass = com.sim.chatserver.util.SessionLabel.class;
         Constructor<?> ctor = labelClass.getDeclaredConstructor(String.class, String.class);
         ctor.setAccessible(true);
         return ctor.newInstance(displayName, email);

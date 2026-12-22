@@ -5,6 +5,8 @@ package com.sim.chatserver.util;
  */
 public final class CommonLiteralConstants {
 
+    public static final String DIGEST_SHA_256 = "SHA-256";
+
     // parasoft-begin-suppress CDD.DUPS "Centralized constant registry intentionally stores shared literals used across modules."
 
     private CommonLiteralConstants() {
@@ -234,4 +236,30 @@ public final class CommonLiteralConstants {
     public static final String JSON_ESCAPE_NEWLINE_TO = "\\n";
 
     // parasoft-end-suppress CDD.DUPS "Centralized constant registry intentionally stores shared literals used across modules."
+    public static final String HTML_ATTR_HREF = "href";
+    public static final String VALUE_DISABLED = "disabled";
+    public static final String HTML_ATTR_DISABLED = VALUE_DISABLED;
+    public static final String HTML_TAG_LABEL = "label";
+    public static final String HEADER_X_CONTENT_TYPE_OPTIONS = "X-Content-Type-Options";
+    public static final String VALUE_NOSNIFF = "nosniff";
+    public static final String HEADER_CACHE_CONTROL = "Cache-Control";
+    public static final String CACHE_CONTROL_NO_STORE = "no-store";
+    public static final String VALUE_OFF = "off";
+    public static final String ERROR_FORBIDDEN = "forbidden";
+    public static final String KEY_CODE = "code";
+    public static final String HTTP_METHOD_GET = "GET";
+    public static final String HEADER_CONTENT_DISPOSITION = "Content-Disposition";
+    public static final String HEADER_REFERRER_POLICY = "Referrer-Policy";
+    public static final String REFERRER_POLICY_NO_REFERRER = "no-referrer";
+    public static final String HEADER_CONTENT_SECURITY_POLICY = "Content-Security-Policy";
+    public static final String HTML_TAG_DIV = "div";
+    public static final String HTML_TAG_BUTTON = "button";
+    public static final String HTML_ATTR_CLASS = "class";
+    public static final String HTML_ATTR_ARIA_LABEL = "aria-label";
+    public static final String HTML_ATTR_SELECTED = "selected";
+    public static final String PARAM_FORMAT = "format";
+    public static final String PARAM_START = "start";
+    public static final String VALUE_UNAVAILABLE = "unavailable";
+    public static final String CRYPTO_KEY_ALGORITHM_AES = "AES";
+    public static final String REGEX_SHA256_HEX = "[a-f0-9]{64}";
 }

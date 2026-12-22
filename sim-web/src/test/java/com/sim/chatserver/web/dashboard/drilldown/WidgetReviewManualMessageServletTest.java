@@ -578,11 +578,10 @@ class WidgetReviewManualMessageServletTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void coverageMetadataAndStrategyHelpers_coverAdditionalBranches() throws Exception {
         WidgetReviewManualMessageServlet servlet = new WidgetReviewManualMessageServlet();
 
-        Class<?> validationClass = Class.forName("com.sim.chatserver.security.review.ReviewOutputValidator$ValidationResult");
+        Class<?> validationClass = com.sim.chatserver.security.review.ReviewValidationResult.class;
         Constructor<?> ctor = validationClass.getDeclaredConstructor(
                 boolean.class,
                 List.class,

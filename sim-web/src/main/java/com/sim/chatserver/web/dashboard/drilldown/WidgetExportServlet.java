@@ -99,7 +99,7 @@ public class WidgetExportServlet extends HttpServlet {
         }
 
         List<String> selectedChatIds = dedupePreserveOrder(parseSelectedChatIds(payload));
-        String format = normalizeFormat(payload.getString("format", DEFAULT_FORMAT));
+        String format = normalizeFormat(payload.getString(CommonLiteralConstants.PARAM_FORMAT, DEFAULT_FORMAT));
         String reportMarkdown = payload.getString("reportMarkdown", "").trim();
 
         HttpSession session = req.getSession(false);
@@ -117,7 +117,7 @@ public class WidgetExportServlet extends HttpServlet {
             String disposition = "attachment; filename=\"" + filename + "\"; filename*=UTF-8''" + encoded;
 
             resp.setCharacterEncoding(StandardCharsets.UTF_8.name());
-            resp.setHeader("Content-Disposition", disposition);
+            resp.setHeader(CommonLiteralConstants.HEADER_CONTENT_DISPOSITION, disposition);
 
             switch (format) {
                 case FORMAT_CSV ->
@@ -720,7 +720,7 @@ public class WidgetExportServlet extends HttpServlet {
     private boolean isLoggedIn(HttpServletRequest req, HttpServletResponse resp) {
         HttpSession session = req.getSession(false);
         if (session == null || session.getAttribute(com.sim.chatserver.util.CommonLiteralConstants.VALUE_USER) == null) {
-            resp.setHeader("Cache-Control", "no-store");
+            resp.setHeader("Cache-Control", CommonLiteralConstants.CACHE_CONTROL_NO_STORE);
             try {
                 ServletJsonResponseUtil.writeError(resp, HttpServletResponse.SC_UNAUTHORIZED, com.sim.chatserver.util.CommonLiteralConstants.MSG_AUTHENTICATION_REQUIRED);
             } catch (IOException e) {

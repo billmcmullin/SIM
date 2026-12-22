@@ -22,12 +22,11 @@ import com.sim.chatserver.startup.AppDataSourceHolder;
 class WidgetExportQueryServiceTest {
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void identifierAndTableNameHelpers_enforceValidation() throws Exception {
         WidgetExportQueryService service = new WidgetExportQueryService(mock(AppDataSourceHolder.class), Logger.getLogger("test"));
 
-        assertEquals("widget", invokeString(service, "sanitizeWidgetTableName", new Class<?>[]{String.class}, (Object) null));
-        String normalized = invokeString(service, "sanitizeWidgetTableName", new Class<?>[]{String.class}, "1 bad-id");
+        assertEquals("widget", com.sim.chatserver.util.DashboardDbUtil.sanitizeWidgetTableName(null));
+        String normalized = com.sim.chatserver.util.DashboardDbUtil.sanitizeWidgetTableName("1 bad-id");
         assertTrue(normalized.startsWith("w_"));
 
         assertEquals("\"good_name\"",
