@@ -1,4 +1,4 @@
-export default [
+module.exports = [
     {
         files: ["sim-app/src/main/webapp/assets/js/**/*.js"],
         ignores: ["**/node_modules/**", "**/target/**", "**/*.min.js"],
@@ -21,7 +21,21 @@ export default [
                 alert: "readonly",
                 confirm: "readonly",
                 Chart: "readonly",
-                setTimeout: "readonly"
+                setTimeout: "readonly",
+                clearTimeout: "readonly",
+                AbortController: "readonly",
+                DOMParser: "readonly",
+                HTMLFormElement: "readonly",
+                Element: "readonly",
+                MutationObserver: "readonly",
+                CSS: "readonly",
+                TextEncoder: "readonly",
+                TextDecoder: "readonly",
+                crypto: "readonly",
+                sessionStorage: "readonly",
+                requestAnimationFrame: "readonly",
+                location: "readonly",
+                addEventListener: "readonly"
             }
         },
         rules: {
@@ -32,7 +46,7 @@ export default [
             "no-global-assign": "error",
             "no-throw-literal": "error",
             "no-return-assign": ["error", "always"],
-            "eqeqeq": ["warn", "always"],
+            "eqeqeq": ["error", "always"],
             "no-implicit-globals": "error",
             "no-fallthrough": "error",
             "no-constant-condition": ["error", { "checkLoops": false }],
@@ -46,8 +60,36 @@ export default [
             "no-new-func": "error",
             "no-script-url": "error",
             "no-proto": "error",
+            "no-prototype-builtins": "error",
+            "no-extend-native": "error",
             "no-caller": "error",
             "no-with": "error",
+            "no-unsafe-finally": "error",
+            "no-unsafe-optional-chaining": "error",
+            "no-restricted-properties": [
+                "error",
+                {
+                    "object": "document",
+                    "property": "write",
+                    "message": "Use DOM construction and textContent instead of document.write."
+                },
+                {
+                    "object": "document",
+                    "property": "writeln",
+                    "message": "Use DOM construction and textContent instead of document.writeln."
+                }
+            ],
+            "no-restricted-syntax": [
+                "error",
+                {
+                    "selector": "CallExpression[callee.type='MemberExpression'][callee.property.name='postMessage'][arguments.1.value='*']",
+                    "message": "Send cross-origin messages only to an explicit trusted target origin, not '*'."
+                },
+                {
+                    "selector": "CallExpression[callee.type='MemberExpression'][callee.property.value='postMessage'][arguments.1.value='*']",
+                    "message": "Send cross-origin messages only to an explicit trusted target origin, not '*'."
+                }
+            ],
             "no-alert": "warn",
             "array-callback-return": "warn",
             "default-case-last": "warn",

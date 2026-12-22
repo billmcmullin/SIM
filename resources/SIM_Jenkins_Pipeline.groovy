@@ -303,17 +303,24 @@ pipeline {
                         npm ls @eslint/plugin-kit || true
 
                         # JSON report for Jenkins Warnings NG
+                        ESLINT_EXIT=0
                         npx eslint "sim-app/src/main/webapp/assets/js/**/*.js" \
                             -f json \
-                            -o report/eslint/eslint-report.json
-                        ESLINT_EXIT=$?
+                            -o report/eslint/eslint-report.json || ESLINT_EXIT=$?
 
                         echo "ESLint exit code: ${ESLINT_EXIT}"
+                        if [ "$ESLINT_EXIT" -gt 1 ]; then
+                            exit "$ESLINT_EXIT"
+                        fi
 
                         # Checkstyle XML report for Parasoft MLP input
+                        CHECKSTYLE_EXIT=0
                         npx eslint "sim-app/src/main/webapp/assets/js/**/*.js" \
                             -f checkstyle \
-                            -o report/eslint/eslint-report.xml || true
+                            -o report/eslint/eslint-report.xml || CHECKSTYLE_EXIT=$?
+                        if [ "$CHECKSTYLE_EXIT" -gt 1 ]; then
+                            exit "$CHECKSTYLE_EXIT"
+                        fi
 
                         echo "Running Parasoft MLP"
                         ${MLP}/multilanguage-pack.sh -tool "eslint" \
