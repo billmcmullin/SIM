@@ -30,7 +30,7 @@ public final class EmailSecretCrypto {
     private static final Logger log = Logger.getLogger(EmailSecretCrypto.class.getCanonicalName());
 
     private static final String EMPTY = "";
-    private static final String AES = "AES";
+    private static final String AES = com.sim.chatserver.util.CommonLiteralConstants.CRYPTO_KEY_ALGORITHM_AES;
     private static final String GCM_NO_PADDING = "/GCM/NoPadding";
     private static final String CONTROL_CHAR_REGEX = com.sim.chatserver.util.CommonLiteralConstants.REGEX_CTRL_EXCEPT_CRLF_TAB;
     private static final String MSG_ENCRYPT_FAILED = "Failed to encrypt secret";

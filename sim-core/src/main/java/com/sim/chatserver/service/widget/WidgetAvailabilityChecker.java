@@ -49,7 +49,7 @@ public class WidgetAvailabilityChecker {
     private static final Logger log = Logger.getLogger(WidgetAvailabilityChecker.class.getCanonicalName());
 
     private static final String DEFAULT_URL = "http://anythingllm:3001/api/v1/system";
-    private static final String METHOD_GET = "GET";
+    private static final String METHOD_GET = CommonLiteralConstants.HTTP_METHOD_GET;
     private static final String METHOD_HEAD = "HEAD";
     private static final String METHOD_POST = CommonLiteralConstants.HTTP_METHOD_POST;
     private static final String DEFAULT_METHOD = METHOD_GET;
@@ -112,7 +112,7 @@ public class WidgetAvailabilityChecker {
     private static final String VALUE_Y = "y";
     private static final String VALUE_N = "n";
     private static final String VALUE_ON = "on";
-    private static final String VALUE_OFF = "off";
+    private static final String VALUE_OFF = com.sim.chatserver.util.CommonLiteralConstants.VALUE_OFF;
     private static final String DEBUG_FAILURES_ENV = "WIDGET_HEALTHCHECK_DEBUG_FAILURES";
     private static final String DEBUG_FAILURES_PROP = "sim.widget.healthcheck.debug.failures";
     private static final String REQUIRE_HTTPS_WITH_AUTH_ENV = "WIDGET_HEALTHCHECK_REQUIRE_HTTPS_WITH_AUTH";
@@ -137,7 +137,7 @@ public class WidgetAvailabilityChecker {
     private static final String JSON_KEY_PROMPT = CommonLiteralConstants.FIELD_PROMPT;
     private static final String JSON_KEY_MODEL = "model";
     private static final String JSON_KEY_TEMPERATURE = "temperature";
-    private static final String JSON_KEY_TYPE = "type";
+    private static final String JSON_KEY_TYPE = CommonLiteralConstants.KEY_TYPE;
     private static final String JSON_KEY_ERROR = CommonLiteralConstants.KEY_ERROR;
     private static final String JSON_KEY_CLOSE = "close";
     private static final String JSON_KEY_TEXT_RESPONSE = com.sim.chatserver.util.CommonLiteralConstants.FIELD_TEXT_RESPONSE;

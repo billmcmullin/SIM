@@ -202,12 +202,11 @@ class WidgetTableDataServiceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void sqlIdentifierAndTableNameHelpers_areSafe() throws Exception {
         WidgetTableDataService service = new WidgetTableDataService();
 
-        assertEquals("widget", invokeString(service, "sanitizeWidgetTableName", new Class<?>[]{String.class}, (Object) null));
-        String normalized = invokeString(service, "sanitizeWidgetTableName", new Class<?>[]{String.class}, "1 bad-id");
+        assertEquals("widget", com.sim.chatserver.util.DashboardDbUtil.sanitizeWidgetTableName(null));
+        String normalized = com.sim.chatserver.util.DashboardDbUtil.sanitizeWidgetTableName("1 bad-id");
         assertTrue(normalized.startsWith("w_"));
 
         assertEquals("\"good_name\"",
@@ -215,27 +214,17 @@ class WidgetTableDataServiceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void filterState_buildsExpectedWhereClauseAndParams() throws Exception {
-        Class<?> filterStateClass = Class.forName("com.sim.chatserver.web.dashboard.drilldown.WidgetTableDataService$FilterState");
-        Constructor<?> ctor = filterStateClass.getDeclaredConstructor(String.class, String.class, String.class, LocalDate.class);
-        ctor.setAccessible(true);
-
-        Object filterState = ctor.newInstance("promptTerm", "responseTerm", "globalTerm", LocalDate.of(2026, 8, 26));
-
-        Method buildWhere = filterStateClass.getDeclaredMethod("buildWhereClause");
-        buildWhere.setAccessible(true);
-        String where = (String) buildWhere.invoke(filterState);
+        WidgetTableDataFilterState filterState = new WidgetTableDataFilterState(
+            "promptTerm", "responseTerm", "globalTerm", LocalDate.of(2026, 8, 26));
+        String where = filterState.buildWhereClause();
 
         assertTrue(where.contains("prompt ILIKE ?"));
         assertTrue(where.contains("response_text ILIKE ?"));
         assertTrue(where.contains("session_id ILIKE ?"));
         assertTrue(where.contains("created_at >= ? AND created_at < ?"));
 
-        Method paramsMethod = filterStateClass.getDeclaredMethod("params");
-        paramsMethod.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        List<Object> params = (List<Object>) paramsMethod.invoke(filterState);
+        List<Object> params = filterState.params();
 
         assertEquals(7, params.size());
         assertEquals("%promptTerm%", params.get(0));

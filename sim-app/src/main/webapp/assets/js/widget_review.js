@@ -1223,6 +1223,32 @@ function renderTable() {
         window.SimChatPreview.setTimestamp(element, pageRows[index].createdAt);
     });
 
+    tbody.querySelectorAll("tr[data-row-key]").forEach((element, index) => {
+        const row = pageRows[index];
+        if (typeof row.interactionContextUrl !== "string") return;
+        let url;
+        try { url = new URL(row.interactionContextUrl, window.location.href); }
+        catch { return; }
+        const widgetScoped = url.searchParams.has("widgetId");
+        const expectedKeys = widgetScoped ? ["selectionId", "chatId", "widgetId"] : ["selectionId", "chatId"];
+        const keys = Array.from(url.searchParams.keys());
+        if (url.origin !== window.location.origin || url.username || url.password || url.hash
+                || url.pathname !== `${CONTEXT_PATH}/dashboard/widgets/interaction-context`
+            || keys.length !== expectedKeys.length || keys.some(key => !expectedKeys.includes(key))
+            || url.searchParams.get("selectionId") !== SELECTION_ID || url.searchParams.get("chatId") !== row.chatId
+            || (widgetScoped && (typeof row.widgetId !== "string" || !row.widgetId
+                || url.searchParams.get("widgetId") !== row.widgetId))) return;
+        const link = document.createElement("a");
+        link.className = "chat-metadata-link";
+        link.href = url.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.setAttribute("data-sim-no-return", "");
+        link.textContent = "Metadata";
+        link.setAttribute("aria-label", `View metadata for chat ${row.chatId}`);
+        element.querySelector(".row-open-cell").append(" ", link);
+    });
+
     tbody.querySelectorAll("input.row-select").forEach((cb) => {
         cb.addEventListener("click", (ev) => ev.stopPropagation());
         cb.addEventListener("change", () => {
@@ -1247,7 +1273,7 @@ function renderTable() {
         if (!(target instanceof HTMLElement)) {
             return;
         }
-        if (target.closest("input.row-select")) {
+        if (target.closest("input.row-select, a.chat-metadata-link")) {
             return;
         }
 

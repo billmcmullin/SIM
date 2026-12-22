@@ -150,7 +150,7 @@
             return;
         }
         const anchor = event.target.closest('a[href]');
-        if (!anchor || anchor.hasAttribute('download')) {
+        if (!anchor || anchor.hasAttribute('download') || anchor.hasAttribute('data-sim-no-return')) {
             return;
         }
         const href = anchor.getAttribute('href');

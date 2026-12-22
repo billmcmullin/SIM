@@ -39,7 +39,7 @@ public class DatabaseBackupServlet extends HttpServlet {
         try {
             resp.setStatus(HttpServletResponse.SC_OK);
             resp.setContentType("application/zip");
-            resp.setHeader("Content-Disposition", String.format("attachment; filename=\"%s\"", fileName));
+            resp.setHeader(com.sim.chatserver.util.CommonLiteralConstants.HEADER_CONTENT_DISPOSITION, String.format("attachment; filename=\"%s\"", fileName));
             DatabaseBackupService backupService = new DatabaseBackupService();
             backupService.exportBackup(resp.getOutputStream(), generatedAt);
         } catch (IOException | IllegalStateException e) {

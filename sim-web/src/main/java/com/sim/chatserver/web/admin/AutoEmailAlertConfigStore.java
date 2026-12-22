@@ -69,6 +69,7 @@ public final class AutoEmailAlertConfigStore {
     private static final int MAX_INTERVAL_SECONDS = 86_400;
 
     private final DataSource dataSource;
+    private final HealthAlertJournal healthJournal;
 
     @SuppressWarnings(SUPPRESS_UNUSED)
     private final void readObject(java.io.ObjectInputStream in) throws java.io.IOException {
@@ -82,6 +83,37 @@ public final class AutoEmailAlertConfigStore {
 
     AutoEmailAlertConfigStore(DataSource dataSource) {
         this.dataSource = dataSource;
+        this.healthJournal = new HealthAlertJournal(dataSource);
+    }
+
+    final HealthAlertJournal healthJournal() { return healthJournal; }
+
+    final Instant beginHealthIncident(Instant observedAt) throws SQLException {
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (var statement = connection.prepareStatement("""
+                    UPDATE admin_auto_email_alert_config
+                    SET health_offline_since = COALESCE(health_offline_since, ?),
+                        health_last_status = 'DOWN', health_last_checked_at = ?
+                    WHERE id = 1 AND health_enabled = TRUE RETURNING health_offline_since
+                    """)) {
+                statement.setTimestamp(1, Timestamp.from(HealthAlertJournal.canonicalTime(observedAt)));
+                statement.setTimestamp(2, Timestamp.from(observedAt));
+                Instant opened;
+                try (var rows = statement.executeQuery()) {
+                    if (!rows.next()) throw new SQLException("Enabled health monitor state is unavailable");
+                    Timestamp value = rows.getTimestamp(COL_HEALTH_OFFLINE_SINCE);
+                    if (value == null) throw new SQLException("Health incident timestamp was not persisted");
+                    opened = value.toInstant();
+                }
+                connection.commit();
+                return opened;
+            } catch (SQLException | RuntimeException | Error failure) {
+                try { connection.rollback(); }
+                catch (SQLException rollbackFailure) { failure.addSuppressed(rollbackFailure); }
+                throw failure;
+            }
+        }
     }
 
     final void ensureTable() throws SQLException {
@@ -125,6 +157,7 @@ public final class AutoEmailAlertConfigStore {
         }
 
         ensureOptionalColumns();
+        healthJournal.ensureTable();
     }
 
     private void ensureOptionalColumns() throws SQLException {
@@ -307,7 +340,9 @@ public final class AutoEmailAlertConfigStore {
             setNullableInstant(ps, 4, alertAt);
             setNullableInstant(ps, 5, restartAttemptAt);
             ps.setInt(6, SINGLETON_ID);
-            ps.executeUpdate();
+            if (ps.executeUpdate() != 1) {
+                throw new SQLException("Health alert state was not persisted to its singleton row.");
+            }
         }
     }
 

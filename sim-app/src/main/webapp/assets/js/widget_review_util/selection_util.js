@@ -58,7 +58,15 @@ export function normalizeIncomingRows(payload, max = 5000) {
         rows = payload.data;
     }
 
-    return normalizeSelectedEntries(rows, max);
+    const incoming = rows.filter(row => row && typeof row === "object").slice(0, max);
+    return normalizeSelectedEntries(incoming, max).map((row, index) => {
+        const widgetId = incoming[index].widgetId;
+        const url = incoming[index].interactionContextUrl;
+        const display = { ...row };
+        if (typeof widgetId === "string" && widgetId.length > 0 && widgetId.length <= 256) display.widgetId = widgetId;
+        if (typeof url === "string" && url.length <= 8192) display.interactionContextUrl = url;
+        return display;
+    });
 }
 
 export function dedupeByKey(arr, keyFn) {

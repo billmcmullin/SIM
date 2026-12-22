@@ -37,6 +37,41 @@ import jakarta.servlet.http.HttpSession;
  class AdminAutoEmailAlertsServletTest {
 
     @Test
+    void monitorOnlyGetDoesNotReadTheDatabaseOrTriggerAnEmail() throws Exception {
+        var servlet = new AdminAutoEmailAlertsServlet();
+        var context = mock(ServletContext.class);
+        var store = mock(AutoEmailAlertConfigStore.class);
+        var scheduler = mock(AutoEmailAlertScheduler.class);
+        when(context.getAttribute(anyString())).thenAnswer(invocation ->
+                invocation.getArgument(0, String.class).endsWith(".store") ? store : scheduler);
+        servlet.init(mockConfigWithContext(context));
+        Instant failedAt = Instant.parse("2026-12-17T12:00:00Z");
+        when(scheduler.monitorStatus()).thenReturn(new AutoEmailAlertScheduler.MonitorStatus(
+            true, false, true, true, failedAt, failedAt, failedAt, "FAILED", "IllegalStateException",
+            new HealthAlertJournal.Summary(2, 1, 1, failedAt)));
+        var request = mock(HttpServletRequest.class);
+        var response = mock(HttpServletResponse.class);
+        var output = new ByteArrayOutputStream();
+        var session = adminSession();
+        when(request.getSession(false)).thenReturn(session);
+        when(request.getParameter("monitorStatus")).thenReturn("true");
+        when(response.getOutputStream()).thenReturn(servletOutput(output));
+        servlet.doGet(request, response);
+        var body = Json.createReader(new StringReader(output.toString(StandardCharsets.UTF_8))).readObject();
+        assertEquals("ok", body.getString("status"));
+        JsonObject monitor = body.getJsonObject("monitor");
+        assertTrue(monitor.getBoolean("initialized"));
+        assertTrue(monitor.getBoolean("periodicTaskFailed"));
+        assertTrue(monitor.getBoolean("stale"));
+        assertEquals(failedAt.toString(), monitor.getString("lastTickFailedAt"));
+        assertEquals("IllegalStateException", monitor.getString("lastTickFailureType"));
+        assertEquals(1, monitor.getJsonObject("healthWorkflow").getInt("notificationAttention"));
+        assertNotNull(monitor.getJsonObject("logging").getJsonObject("operational").getString("state"));
+        org.mockito.Mockito.verifyNoInteractions(store);
+        org.mockito.Mockito.verify(scheduler, org.mockito.Mockito.never()).sendHealthTestEmail(any());
+    }
+
+    @Test
     void doGet_whenStoreReturnsConfig_returnsOkJson() throws Exception {
         AdminAutoEmailAlertsServlet servlet = new AdminAutoEmailAlertsServlet();
         ServletContext ctx = mock(ServletContext.class);
@@ -88,6 +123,7 @@ import jakarta.servlet.http.HttpSession;
         ByteArrayOutputStream out = new ByteArrayOutputStream();
 
         when(req.getSession(false)).thenReturn(null);
+        when(req.getParameter("monitorStatus")).thenReturn("true");
         when(resp.getOutputStream()).thenReturn(servletOutput(out));
 
         servlet.doGet(req, resp);
@@ -95,6 +131,22 @@ import jakarta.servlet.http.HttpSession;
         JsonObject body = Json.createReader(new StringReader(out.toString(StandardCharsets.UTF_8))).readObject();
         assertEquals("error", body.getString("status"));
         assertTrue(body.getString("message").toLowerCase().contains("authentication"));
+    }
+
+    @Test
+    void monitorOnlyGetRejectsAnAuthenticatedNonAdmin() throws Exception {
+        var servlet = new AdminAutoEmailAlertsServlet();
+        var request = mock(HttpServletRequest.class);
+        var response = mock(HttpServletResponse.class);
+        var session = mock(HttpSession.class);
+        var output = new ByteArrayOutputStream();
+        when(session.getAttribute("user")).thenReturn("ordinary-user");
+        when(session.getAttribute("role")).thenReturn("USER");
+        when(request.getSession(false)).thenReturn(session);
+        when(request.getParameter("monitorStatus")).thenReturn("true");
+        when(response.getOutputStream()).thenReturn(servletOutput(output));
+        servlet.doGet(request, response);
+        verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
     }
 
     @Test

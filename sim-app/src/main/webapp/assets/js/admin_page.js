@@ -268,6 +268,7 @@
         }
 
         safeInit('AdminTabs', initAdminTabs);
+        safeInit('ChatExport', () => window.AdminPage.ChatExport?.init(contextPath));
 
         // Initialize modules safely so one failure doesn't break all others.
         safeInit('Users', () => window.AdminPage.Users?.init(contextPath));

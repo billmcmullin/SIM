@@ -57,7 +57,7 @@ public final class MapReduceConfig {
     private static final String VALUE_Y = "y";
     private static final String VALUE_N = "n";
     private static final String VALUE_ON = "on";
-    private static final String VALUE_OFF = "off";
+    private static final String VALUE_OFF = com.sim.chatserver.util.CommonLiteralConstants.VALUE_OFF;
     private static final String LOG_INVALID_INT_ENV = "Invalid integer environment value: {0}";
     private static final String TOSTRING_TEMPLATE = "MapReduceConfig{singlePassMaxSelected=%d, batchSize=%d, minBatchSize=%d, maxParallel=%d, maxCoveragePasses=%d, exhaustiveMode=%b, rebatchOnContextLimit=%b, retryReduceOnContextLimit=%b, singlePassMessageMaxChars=%d, singlePassContextMaxChars=%d, mapMessageMaxChars=%d, mapContextMaxChars=%d, reduceMessageMaxChars=%d, reduceContextMaxChars=%d, retryContextChars=%d, retryMessageMaxChars=%d, workspaceTimeout=%s, workspaceMaxRetries=%d, segmentPromptChars=%d, segmentResponseChars=%d, strictFixedBatchMode=%b, fixedBatchSize=%d, progressEnabled=%b, progressPollMs=%d, reduceInitialChunkSize=%d, reduceMinChunkSize=%d, reduceMaxLevels=%d, reduceChunkSummaryMaxChars=%d, finalReduceMaxSummaries=%d, finalReduceSummaryMaxChars=%d, finalReduceMaxAttempts=%d}";
 

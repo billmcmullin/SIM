@@ -32,6 +32,7 @@ public final class ChatReviewFixture {
             "/dashboard", "dashboard.html",
             "/dashboard/widgets/view", "widget_table_view.html",
             "/dashboard/widgets/drilldown/review", "widget_review.html",
+            "/dashboard/sessions/drilldown/session-review", "widget_review.html",
             "/customer-profile", "customer_profile.html",
             "/login", "login.html",
             "/logout", "login.html",
@@ -45,6 +46,7 @@ public final class ChatReviewFixture {
     private boolean widgetPagination;
     private String widgetResponse;
     private final Map<String, String> chatTimestamps = new LinkedHashMap<>();
+    private final Map<String, String> reviewMetadataUrls = new LinkedHashMap<>();
     private int selectionRequests;
     private int sessionChatCount = 2;
     private final Map<String, List<String>> selectionRows = new LinkedHashMap<>();
@@ -72,6 +74,12 @@ public final class ChatReviewFixture {
         page.locator("#widgetReviewBody tr[data-row-key]").first().waitFor();
     }
 
+    public void openSessionReview(Page page) {
+        selectionContexts.put("phase1-selection", "Sessions | Session: phase1-session");
+        page.navigate(BASE + "/dashboard/sessions/drilldown/session-review?sessionId=phase1-session");
+        page.locator("#widgetReviewBody tr[data-row-key]").first().waitFor();
+    }
+
     public void openProfile(Page page) {
         page.navigate(BASE + "/customer-profile?sessionId=phase1-session");
         page.locator("#cpSubmittedChatsBody tr[data-chat-id]").first().waitFor();
@@ -92,6 +100,10 @@ public final class ChatReviewFixture {
 
     public void useChatTimestamp(String chatId, String timestamp) {
         chatTimestamps.put(chatId, timestamp);
+    }
+
+    public void useReviewMetadataUrl(String chatId, String url) {
+        reviewMetadataUrls.put(chatId, url);
     }
 
     public int selectionRequests() {
@@ -218,7 +230,8 @@ public final class ChatReviewFixture {
                                 + "<tr data-chat-id='phase1-chat-b' data-widget-id='phase1-widget' data-created-at='2026-11-10T12:00:00Z'><td>2</td><td>Phase 1 widget</td><td>Synthetic question B</td><td>phase1-session</td><td>2026-11-10</td></tr>"
                                 + "<tr><td>3</td><td>Legacy widget</td><td>Legacy prompt</td><td>Legacy session</td><td>2026-11-10</td></tr>");
                 }
-                String origin = selectionContexts.getOrDefault(queryValue(uri, "selectionId"), "");
+                String selectionId = queryValue(uri, "selectionId").isEmpty() ? "phase1-selection" : queryValue(uri, "selectionId");
+                String origin = selectionContexts.getOrDefault(selectionId, "");
                 html = html.replace("${contextPath}", "/chat-server")
                         .replace("'${selectionId}'", new com.google.gson.JsonPrimitive(queryValue(uri, "selectionId").isEmpty()
                             ? "phase1-selection" : queryValue(uri, "selectionId")).toString())
@@ -227,7 +240,7 @@ public final class ChatReviewFixture {
                         .replace("${widgetId}", "phase1-widget")
                         .replace("${widgetName}", "Phase 1 widget")
                         .replace("${selectedDate}", "2026-11-10")
-                        .replace("${subjectLabel}", "Phase 1 widget")
+                        .replace("${subjectLabel}", origin.startsWith("Sessions") ? "phase1-session" : "Phase 1 widget")
                         .replace("${subjectType}", "Widget")
                         .replace("${displaySubjectType}", origin.startsWith("Sessions") ? "Session" : origin.startsWith("Popular Topics") ? "Topic" : "Widget")
                         .replace("${displayContext}", escapeHtml(origin))
@@ -256,8 +269,17 @@ public final class ChatReviewFixture {
                 if (holdFirstDetail && "selection-a".equals(selection)) {
                     heldDetail = route;
                 } else {
-                    json(route, selectionData(selection));
+                    var payload = JsonParser.parseString(selectionData(selection)).getAsJsonObject();
+                    payload.getAsJsonArray("rows").forEach(value -> {
+                        var row = value.getAsJsonObject();
+                        String metadataUrl = reviewMetadataUrls.get(row.get("chatId").getAsString());
+                        if (metadataUrl != null) row.addProperty("interactionContextUrl", metadataUrl);
+                    });
+                    json(route, payload.toString());
                 }
+            } else if (path.equals("/dashboard/widgets/interaction-context")) {
+                route.fulfill(new Route.FulfillOptions().setContentType("text/html")
+                        .setBody("<!doctype html><title>Metadata fixture</title><h1>Imported chat metadata</h1>"));
             } else if (path.endsWith("/topics/data")) {
                 var payload = JsonParser.parseString("{\"status\":\"ok\",\"termsTotal\":2,\"uniqueChatsTotal\":2,\"globalTopics\":[{\"mentions\":2,\"selectedChatIds\":[\"phase1-chat-a\",\"phase1-chat-b\"]}],\"widgets\":[]}").getAsJsonObject();
                 payload.addProperty("day", topicEnd);

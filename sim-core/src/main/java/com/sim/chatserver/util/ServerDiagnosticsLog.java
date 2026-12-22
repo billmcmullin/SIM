@@ -1,27 +1,21 @@
 package com.sim.chatserver.util;
 
-import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardOpenOption;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.Locale;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
+import java.time.Clock;
+import java.util.UUID;
 
 /**
- * File-backed diagnostics sink for high-detail server events.
- *
- * Intended usage:
- * - Keep WildFly console/server log concise.
- * - Persist full diagnostic context to dedicated files when enabled.
+ * Separately enabled bounded file sinks for detailed diagnostics and redacted operational events.
  */
 public final class ServerDiagnosticsLog {
 
@@ -30,9 +24,6 @@ public final class ServerDiagnosticsLog {
     private static final String EMPTY = "";
     private static final String DEFAULT_COMPONENT = "server";
     private static final String DEFAULT_EVENT = "event";
-    private static final String LOG_SUFFIX = ".log";
-    private static final String MSG_WRITE_FAILURE_PREFIX = "Failed writing server diagnostics log. Disable with ";
-    private static final String MSG_WRITE_FAILURE_MIDDLE = "=false or fix ";
     private static final String ENTRY_SEPARATOR = "================================================================================";
     private static final String ENTRY_TIMESTAMP = "Timestamp : ";
     private static final String ENTRY_COMPONENT = "Component : ";
@@ -54,16 +45,59 @@ public final class ServerDiagnosticsLog {
 
     private static final String DEFAULT_DIR_NAME = "sim-diagnostics";
     private static final int MAX_CONFIG_VALUE_LEN = 512;
-    private static final Object LOCK = new Object();
     private static final Pattern SAFE_BOOL_TEXT = Pattern.compile("^(?i:true|false|1|0|yes|no|y|n|on|off)$");
     private static final Pattern SAFE_DIR_TOKEN = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
     private static final Map<String, String> ENV_VALUES = new ProcessBuilder().environment();
     private static final String ENABLED_ENV_VALUE = readValidatedEnvValue(ENV_ENABLED, SAFE_BOOL_TEXT,
             "Ignoring unsafe diagnostics config from env {0}");
-    private static final String DIR_ENV_VALUE = readValidatedEnvValue(ENV_DIR, SAFE_DIR_TOKEN,
-            "Ignoring unsafe diagnostics directory token from env {0}");
+    private static final String DIR_ENV_VALUE = ENV_VALUES.get(ENV_DIR);
 
-    private static volatile boolean warnedWriteFailure;
+    public record SinkStatus(boolean enabled, String state, long failureCount, long writeCount,
+                             Instant lastWriteAt, Instant lastFailureAt, String errorType) { }
+    public record LoggingStatus(SinkStatus diagnostics, SinkStatus operational) { }
+    public enum Event {
+        SCHEDULER_STARTED, SCHEDULER_STOPPED, TICK_COMPLETED, TICK_FAILED, TICK_ABORTED, LOCK_NOT_ACQUIRED,
+        OPERATION_FAILED, OBSERVED_UP, OBSERVED_DOWN, OBSERVED_DISABLED, OBSERVED_UNKNOWN, OBSERVED_CONFIG_ERROR,
+        STALE_OFFLINE_CANCELLED, NOTICE_QUEUED_OFFLINE, NOTICE_QUEUED_RECOVERY, NOTICE_INTERRUPTED_UNKNOWN,
+        NOTICE_CONFIG_CHANGED, NOTICE_SEND_CLAIMED, NOTICE_ACCEPTED, NOTICE_RETRY, NOTICE_EXHAUSTED, NOTICE_UNKNOWN,
+        REBOOT_CLAIMED, REBOOT_SUBMITTED, REBOOT_SKIPPED_CONFIG, REBOOT_FAILED_CONFIG, REBOOT_UNKNOWN
+    }
+
+    private static final RetainedLogSink DEBUG_SINK = new RetainedLogSink(isEnabled(), DIR_ENV_VALUE,
+            RetainedLogSink.Kind.DEBUG, retentionSettings(), Clock.systemUTC());
+    private static final RetainedLogSink OPERATIONAL_SINK = new RetainedLogSink(
+            isTruthy(ENV_VALUES.get("SIM_SERVER_OPERATIONAL_LOG_ENABLED")), DIR_ENV_VALUE,
+            RetainedLogSink.Kind.OPERATIONS, retentionSettings(), Clock.systemUTC());
+
+    public static void initialize() {
+        DEBUG_SINK.initialize();
+        OPERATIONAL_SINK.initialize();
+    }
+
+    public static LoggingStatus status() { return new LoggingStatus(DEBUG_SINK.status(), OPERATIONAL_SINK.status()); }
+
+    public static void operational(Event event, UUID incident, UUID subject) { operational(event, incident, subject, null); }
+
+    public static void operational(Event event, UUID incident, UUID subject, Class<? extends Throwable> failureType) {
+        if (!OPERATIONAL_SINK.status().enabled()) return;
+        try { OPERATIONAL_SINK.write(operationalEntry(event, incident, subject, failureType)); }
+        catch (RuntimeException failure) { OPERATIONAL_SINK.recordFailure(failure); }
+    }
+
+    static String operationalEntry(Event event, UUID incident, UUID subject, Class<? extends Throwable> failureType) {
+        String type = failureType == null ? "" : failureType.getSimpleName();
+        if (!type.matches("[A-Za-z0-9_$]{0,96}")) type = "OtherException";
+        return "{\"timestamp\":\"" + Instant.now() + "\",\"event\":\"" + event.name()
+                + "\",\"incidentId\":\"" + (incident == null ? "" : incident)
+                + "\",\"subjectId\":\"" + (subject == null ? "" : subject)
+                + "\",\"errorType\":\"" + type + "\"}\n";
+    }
+
+    private static Map<String, String> retentionSettings() {
+        return Map.of("bytes", ENV_VALUES.getOrDefault("SIM_SERVER_LOG_MAX_FILE_BYTES", "8388608"),
+                "files", ENV_VALUES.getOrDefault("SIM_SERVER_LOG_MAX_FILES", "8"),
+                "days", ENV_VALUES.getOrDefault("SIM_SERVER_LOG_RETENTION_DAYS", "14"));
+    }
 
     private ServerDiagnosticsLog() {
     }
@@ -81,23 +115,8 @@ public final class ServerDiagnosticsLog {
         String req = safeToken(requestId, EMPTY);
         String evt = safeToken(event, DEFAULT_EVENT);
 
-        synchronized (LOCK) {
-            try {
-                Path dir = resolveLogDirectory();
-                Files.createDirectories(dir);
-
-                Path file = resolveDailyLogPath(dir, comp);
-                String entry = buildEntry(comp, req, evt, details, error);
-                appendEntry(file, entry);
-            } catch (IOException ex) {
-                if (!warnedWriteFailure) {
-                    warnedWriteFailure = true;
-                    log.log(Level.WARNING,
-                            MSG_WRITE_FAILURE_PREFIX + ENV_ENABLED + MSG_WRITE_FAILURE_MIDDLE + ENV_DIR,
-                            ex);
-                }
-            }
-        }
+        try { DEBUG_SINK.write(buildEntry(comp, req, evt, details, error)); }
+        catch (RuntimeException failure) { DEBUG_SINK.recordFailure(failure); }
     }
 
     private static boolean isEnabled() {
@@ -105,25 +124,33 @@ public final class ServerDiagnosticsLog {
         String dirRaw = DIR_ENV_VALUE;
 
         if (enabledRaw == null) {
-            return dirRaw != null;
+            return dirRaw != null && !dirRaw.isBlank();
         }
         return isTruthy(enabledRaw);
     }
 
-    private static Path resolveLogDirectory() {
-        String configured = DIR_ENV_VALUE;
-        String dirName = configured == null ? DEFAULT_DIR_NAME : configured;
-        Path base = Paths.get(EMPTY).toAbsolutePath().normalize();
-        Path resolved = base.resolve(dirName).normalize();
-        if (!resolved.startsWith(base)) {
-            return base.resolve(DEFAULT_DIR_NAME).normalize();
+    static Path resolveLogDirectory(String configured) {
+        if (configured == null || configured.isBlank()) {
+            return Paths.get(DEFAULT_DIR_NAME).toAbsolutePath().normalize();
         }
-        return resolved;
-    }
-
-    private static Path resolveDailyLogPath(Path dir, String component) {
-        String fileName = TextIoSanitizerUtil.safeFileToken(component, DEFAULT_COMPONENT) + '-' + LocalDate.now() + LOG_SUFFIX;
-        return dir.resolve(fileName);
+        if (configured.length() > MAX_CONFIG_VALUE_LEN || configured.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Invalid diagnostics directory configuration");
+        }
+        String value = configured.trim();
+        if (value.startsWith("//") || value.startsWith("\\\\")) {
+            throw new IllegalArgumentException("Network diagnostics directories are not supported");
+        }
+        Path directory = Paths.get(value);
+        if (!directory.isAbsolute() && !SAFE_DIR_TOKEN.matcher(value).matches()) {
+            throw new IllegalArgumentException("Relative diagnostics directory must be a single safe token");
+        }
+        for (Path part : directory) {
+            if ("..".equals(part.toString()) || ".".equals(part.toString())) {
+                throw new IllegalArgumentException("Diagnostics directory traversal is not permitted");
+            }
+        }
+        if (directory.getNameCount() == 0) throw new IllegalArgumentException("Diagnostics directory cannot be a filesystem root");
+        return directory.toAbsolutePath().normalize();
     }
 
     private static String buildEntry(String component, String requestId, String event, String details, Throwable error) {
@@ -162,17 +189,6 @@ public final class ServerDiagnosticsLog {
             .append(lineSep)
             .append(lineSep);
         return entry.toString();
-    }
-
-    private static void appendEntry(Path file, String entry) throws IOException {
-        Files.writeString(
-                file,
-                entry,
-                StandardCharsets.UTF_8,
-                StandardOpenOption.CREATE,
-                StandardOpenOption.APPEND,
-                StandardOpenOption.WRITE
-        );
     }
 
     private static boolean isTruthy(String value) {

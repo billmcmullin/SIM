@@ -215,9 +215,8 @@ class DashboardNewUsersServletTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void metrics_incrementDay_andTrendJson_coverRangeLogic() throws Exception {
-        Class<?> metricsClass = Class.forName("com.sim.chatserver.web.dashboard.newuser.DashboardNewUsersServlet$Metrics");
+        Class<?> metricsClass = Metrics.class;
         Constructor<?> ctor = metricsClass.getDeclaredConstructor(LocalDate.class, LocalDate.class);
         ctor.setAccessible(true);
         Object metrics = ctor.newInstance(LocalDate.of(2026, 8, 25), LocalDate.of(2026, 8, 27));

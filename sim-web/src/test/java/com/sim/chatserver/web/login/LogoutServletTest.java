@@ -34,8 +34,7 @@ class LogoutServletTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
-    void doGet_forwardFailure_returnsInternalServerError() throws Exception {
+    void doGet_forwardFailure_returnsUnauthorized() throws Exception {
         LogoutServlet servlet = new LogoutServlet();
 
         HttpServletRequest req = mock(HttpServletRequest.class);
@@ -49,6 +48,6 @@ class LogoutServletTest {
 
         servlet.doGet(req, resp);
 
-        verify(resp).sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Request handling failed.");
+        verify(resp).sendError(HttpServletResponse.SC_UNAUTHORIZED, "Authentication required.");
     }
 }

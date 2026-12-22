@@ -33,7 +33,6 @@ public class DashboardSessionNamesPageServletTest
      * @author bmcmullin
      */
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     public void testDoGet() throws Throwable
     {
         // Given
@@ -47,8 +46,10 @@ public class DashboardSessionNamesPageServletTest
         HttpSession getSessionResult = null; // UTA: configured value
         when(req.getSession(anyBoolean())).thenReturn(getSessionResult);
         HttpServletResponse resp = mock(HttpServletResponse.class);
+        jakarta.servlet.RequestDispatcher dispatcher = mock(jakarta.servlet.RequestDispatcher.class);
+        when(req.getRequestDispatcher("/login")).thenReturn(dispatcher);
         underTest.doGet(req, resp);
-
+        org.mockito.Mockito.verify(dispatcher).forward(req, resp);
     }
 
     /**
@@ -59,7 +60,6 @@ public class DashboardSessionNamesPageServletTest
      * @author bmcmullin
      */
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     public void testDoGet2() throws Throwable
     {
         // Given
@@ -75,8 +75,10 @@ public class DashboardSessionNamesPageServletTest
         when(getSessionResult.getAttribute(nullable(String.class))).thenReturn(getAttributeResult);
         when(req.getSession(anyBoolean())).thenReturn(getSessionResult);
         HttpServletResponse resp = mock(HttpServletResponse.class);
+        jakarta.servlet.RequestDispatcher dispatcher = mock(jakarta.servlet.RequestDispatcher.class);
+        when(req.getRequestDispatcher("/login")).thenReturn(dispatcher);
         underTest.doGet(req, resp);
-
+        org.mockito.Mockito.verify(dispatcher).forward(req, resp);
     }
 
     /**

@@ -44,6 +44,7 @@ import jakarta.enterprise.inject.spi.CDI;
 import jakarta.json.Json;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonObject;
+import jakarta.json.JsonObjectBuilder;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -56,6 +57,8 @@ import jakarta.servlet.http.HttpSession;
  * table existence checks - cached widget display names
  */
 final class WidgetReviewDataService {
+    private static final String TEXT_INTERACTIONCONTEXTURL = "interactionContextUrl";
+
     private static final Logger log = Logger.getLogger(WidgetReviewDataServlet.class.getCanonicalName());
     private static final Logger owaspLog = Logger.getLogger(com.sim.chatserver.util.CommonLiteralConstants.LOGGER_OWASP);
     private static final String JSON_UTF8 = CommonLiteralConstants.CONTENT_TYPE_APPLICATION_JSON_UTF8;
@@ -201,7 +204,7 @@ final class WidgetReviewDataService {
         }
 
         if (selection.hasSnapshots()) {
-            handleSnapshotSelection(selection, req, resp, t0);
+            handleSnapshotSelection(selection, selectionId, req, resp, t0);
             return;
         }
 
@@ -306,7 +309,7 @@ final class WidgetReviewDataService {
             JsonArrayBuilder arrayBuilder = Json.createArrayBuilder();
             for (ChatRow row : rows) {
                 String displaySession = SessionLabelStore.resolveDisplayLabel(row.sessionId, labels.get(row.sessionId));
-                JsonObject jsonRow = Json.createObjectBuilder()
+                var jsonRow = Json.createObjectBuilder()
                     .add(JSON_KEY_CHAT_ID, row.chatId)
                     .add(JSON_KEY_WIDGET_ID, widgetId == null ? EMPTY : widgetId)
                     .add(JSON_KEY_WIDGET_NAME, widgetDisplayName == null ? EMPTY : widgetDisplayName)
@@ -314,8 +317,9 @@ final class WidgetReviewDataService {
                     .add(JSON_KEY_RESPONSE, row.response == null ? EMPTY : row.response)
                     .add(JSON_KEY_CREATED_AT, row.createdAt)
                     .add(JSON_KEY_SESSION_ID, row.sessionId == null ? EMPTY : row.sessionId)
-                    .add(JSON_KEY_SESSION_ID_DISPLAY, displaySession)
-                        .build();
+                    .add(JSON_KEY_SESSION_ID_DISPLAY, displaySession);
+                com.sim.chatserver.web.interaction.PublicInteractionViewServlet.reviewLink(req, selectionId, row.chatId)
+                        .ifPresent(url -> jsonRow.add(TEXT_INTERACTIONCONTEXTURL, url));
                 arrayBuilder.add(jsonRow);
             }
 
@@ -360,6 +364,7 @@ final class WidgetReviewDataService {
 
     private void handleSnapshotSelection(
             Selection selection,
+            String selectionId,
             HttpServletRequest req,
             HttpServletResponse resp,
             long t0) throws IOException {
@@ -415,15 +420,7 @@ final class WidgetReviewDataService {
             String widgetId = snapshot.getWidgetId();
             String widgetName = resolveWidgetDisplayNameCached(widgetId);
 
-            arrayBuilder.add(Json.createObjectBuilder()
-                    .add(JSON_KEY_CHAT_ID, nullToEmpty(snapshot.getChatId()))
-                    .add(JSON_KEY_WIDGET_ID, nullToEmpty(widgetId))
-                    .add(JSON_KEY_WIDGET_NAME, nullToEmpty(widgetName))
-                    .add(JSON_KEY_PROMPT, nullToEmpty(snapshot.getPrompt()))
-                    .add(JSON_KEY_RESPONSE, nullToEmpty(snapshot.getResponse()))
-                    .add(JSON_KEY_CREATED_AT, formatTimestamp(snapshot.getCreatedAt()))
-                    .add(JSON_KEY_SESSION_ID, nullToEmpty(rawSession))
-                    .add(JSON_KEY_SESSION_ID_DISPLAY, displaySession));
+                arrayBuilder.add(snapshotRow(req, selectionId, snapshot, widgetName, displaySession));
         }
 
         SearchTerms st = normalizeSearchTerms(selection);
@@ -490,7 +487,23 @@ final class WidgetReviewDataService {
         return true;
     }
 
-    private String resolveWidgetDisplayNameCached(String widgetId) {
+        private JsonObjectBuilder snapshotRow(HttpServletRequest request, String selectionId, TermChatSnapshot snapshot,
+            String widgetName, String displaySession) {
+        var row = Json.createObjectBuilder()
+            .add(JSON_KEY_CHAT_ID, nullToEmpty(snapshot.getChatId()))
+            .add(JSON_KEY_WIDGET_ID, nullToEmpty(snapshot.getWidgetId()))
+            .add(JSON_KEY_WIDGET_NAME, nullToEmpty(widgetName))
+            .add(JSON_KEY_PROMPT, nullToEmpty(snapshot.getPrompt()))
+            .add(JSON_KEY_RESPONSE, nullToEmpty(snapshot.getResponse()))
+            .add(JSON_KEY_CREATED_AT, formatTimestamp(snapshot.getCreatedAt()))
+            .add(JSON_KEY_SESSION_ID, nullToEmpty(snapshot.getSessionId()))
+            .add(JSON_KEY_SESSION_ID_DISPLAY, displaySession);
+        com.sim.chatserver.web.interaction.PublicInteractionViewServlet.reviewLink(request, selectionId, snapshot.getChatId(), snapshot.getWidgetId())
+            .ifPresent(url -> row.add(TEXT_INTERACTIONCONTEXTURL, url));
+        return row;
+        }
+
+        private String resolveWidgetDisplayNameCached(String widgetId) {
         if (widgetId == null || widgetId.isBlank()) {
             return null;
         }

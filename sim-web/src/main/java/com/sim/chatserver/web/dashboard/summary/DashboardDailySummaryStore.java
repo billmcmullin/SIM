@@ -42,7 +42,7 @@ public class DashboardDailySummaryStore {
     private static final String TEXT_SUMMARY_GENERATION_FAILED_REVIEW_THE_SIM_AND_ANYTHING_LLM_LOGS_B = "Summary generation failed. Review the SIM and AnythingLLM logs before manually trying again. No automatic retry was sent.";
     private static final String TEXT_NO_REQUEST_WAS_SENT_TO_ANYTHING_LLM_BECAUSE_NO_CHATS_WERE_AVAILA = "No request was sent to AnythingLLM because no chats were available.";
     private static final String TEXT_NO_DATA = "noData";
-    private static final String TEXT_FORMAT = "format";
+    private static final String TEXT_FORMAT = CommonLiteralConstants.PARAM_FORMAT;
     private static final String TEXT_LEGACY = "legacy";
 
     private static final Logger log = Logger.getLogger(DashboardDailySummaryStore.class.getCanonicalName());

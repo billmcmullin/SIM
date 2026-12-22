@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.Savepoint;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
@@ -31,6 +32,7 @@ import com.sim.chatserver.model.SelectedEntry;
 import com.sim.chatserver.startup.AppDataSourceHolder;
 import com.sim.chatserver.util.SqlTimeUtil;
 import com.sim.chatserver.util.TextIoSanitizerUtil;
+import com.sim.chatserver.widget.WidgetChatMetadataStore;
 
 import jakarta.json.JsonObject;
 
@@ -38,6 +40,14 @@ final class WidgetSyncJdbcStore {
 
     private static final Logger log = Logger.getLogger(WidgetSyncJdbcStore.class.getCanonicalName());
     private static final Pattern SAFE_SQL_IDENTIFIER = Pattern.compile(com.sim.chatserver.util.CommonLiteralConstants.SQL_IDENTIFIER_REGEX);
+    private static final String METADATA_STATUS = "status";
+    private static final String METADATA_FORMAT = WidgetSyncMetadata.FORMAT;
+    private static final String METADATA_ORIGIN = "origin";
+    private static final String METADATA_USERNAME = "username";
+    private static final String METADATA_USERNAME_CONFLICT = "username_conflict";
+    private static final String METADATA_IP_PRESENT = "ip_present";
+    private static final String METADATA_INVALID_FIELDS = "invalid_fields";
+    private static final String MSG_METADATA_NOT_STORED = "Widget connection metadata was not stored; valid chat rows are retained.";
     static final String EMPTY = "";
     private static final String SQL_DELETE_FROM = "DELETE FROM ";
     private static final String SQL_ON = " ON ";
@@ -287,12 +297,17 @@ final class WidgetSyncJdbcStore {
     }
 
     int insertWidgetChats(AppDataSourceHolder holder, String tableName, List<ChatUpsertRow> rows) {
+        return insertWidgetChats(holder, tableName, rows, null, null);
+        }
+
+        int insertWidgetChats(AppDataSourceHolder holder, String tableName, List<ChatUpsertRow> rows,
+            String metadataScope, String embedId) {
         if (rows == null || rows.isEmpty() || tableName == null || tableName.isBlank()) {
             return 0;
         }
 
         try (Connection conn = openConnection(holder)) {
-            return insertWidgetChats(conn, tableName, rows);
+            return insertWidgetChats(conn, tableName, rows, metadataScope, embedId);
         } catch (SQLException e) {
             throw new IllegalStateException(MSG_INSERT_WIDGET_CHATS_PREFIX + tableName, e);
         }
@@ -537,6 +552,11 @@ final class WidgetSyncJdbcStore {
     }
 
     private int insertWidgetChats(Connection conn, String tableName, List<ChatUpsertRow> rows) {
+        return insertWidgetChats(conn, tableName, rows, null, null);
+        }
+
+        private int insertWidgetChats(Connection conn, String tableName, List<ChatUpsertRow> rows,
+            String metadataScope, String embedId) {
         if (rows == null || rows.isEmpty()) {
             return 0;
         }
@@ -579,10 +599,27 @@ final class WidgetSyncJdbcStore {
             }
 
             int[] batchResult = ps.executeBatch();
-            for (int result : batchResult) {
+            List<ChatUpsertRow> orderedRows = new ArrayList<>(uniqueById.values());
+            List<WidgetChatMetadataStore.Row> metadataRows = new ArrayList<>();
+            for (int index = 0; index < batchResult.length; index++) {
+                int result = batchResult[index];
                 if (result > 0 || result == Statement.SUCCESS_NO_INFO) {
                     inserted++;
+                    if (metadataScope != null && result > 0 && index < orderedRows.size()) {
+                        ChatUpsertRow row = orderedRows.get(index);
+                        if (row.metadata != null && row.chatId.length() <= 2048 && row.sessionId.length() <= 2048) {
+                            JsonObject metadata = row.metadata;
+                            metadataRows.add(new WidgetChatMetadataStore.Row(row.chatId, row.sessionId,
+                                    metadata.getString(METADATA_STATUS), metadata.getString(METADATA_FORMAT),
+                                    metadata.getString(METADATA_ORIGIN), metadata.getString(METADATA_USERNAME),
+                                    metadata.getBoolean(METADATA_USERNAME_CONFLICT), metadata.getBoolean(METADATA_IP_PRESENT),
+                                    metadata.getBoolean(METADATA_INVALID_FIELDS)));
+                        }
+                    }
                 }
+            }
+            if (!metadataRows.isEmpty()) {
+                insertMetadata(conn, metadataScope, embedId, metadataRows);
             }
             conn.commit();
             return inserted;
@@ -601,6 +638,18 @@ final class WidgetSyncJdbcStore {
                 log.log(Level.FINE, MSG_AUTOCOMMIT_RESTORE_ERROR, resetError);
             }
         }
+    }
+
+    private void insertMetadata(Connection conn, String scope, String embedId,
+            List<WidgetChatMetadataStore.Row> rows) throws SQLException {
+        Savepoint checkpoint = conn.setSavepoint();
+        try {
+            WidgetChatMetadataStore.insert(conn, scope, embedId, rows);
+        } catch (SQLException | IllegalArgumentException error) {
+            conn.rollback(checkpoint);
+            log.warning(MSG_METADATA_NOT_STORED);
+        }
+        conn.releaseSavepoint(checkpoint);
     }
 
     private boolean tableExists(Connection conn, String tableName, Set<String> ensuredTables) {
@@ -857,6 +906,7 @@ final class ChatUpsertRow {
     final Timestamp createdAt;
     final String sessionId;
     final String username;
+    final JsonObject metadata;
 
     ChatUpsertRow(
             String chatId,
@@ -866,12 +916,18 @@ final class ChatUpsertRow {
             String sessionId,
             String username
     ) {
+            this(chatId, prompt, responseText, createdAt, sessionId, username, null);
+            }
+
+            ChatUpsertRow(String chatId, String prompt, String responseText, Timestamp createdAt,
+                String sessionId, String username, JsonObject metadata) {
         this.chatId = chatId == null ? WidgetSyncJdbcStore.EMPTY : chatId;
         this.prompt = prompt == null ? WidgetSyncJdbcStore.EMPTY : prompt;
         this.responseText = responseText == null ? WidgetSyncJdbcStore.EMPTY : responseText;
         this.createdAt = createdAt;
         this.sessionId = sessionId == null ? WidgetSyncJdbcStore.EMPTY : sessionId;
         this.username = username == null ? WidgetSyncJdbcStore.EMPTY : username;
+        this.metadata = metadata;
     }
 }
 

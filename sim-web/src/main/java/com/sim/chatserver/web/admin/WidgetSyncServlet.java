@@ -80,6 +80,7 @@ import com.sim.chatserver.web.util.ServletJsonResponseUtil;
 import com.sim.chatserver.web.util.ServletRequestParamUtil;
 import com.sim.chatserver.web.dashboard.summary.DashboardDailySummaryStore;
 import com.sim.chatserver.widget.WidgetEntry;
+import com.sim.chatserver.widget.WidgetChatMetadataStore;
 import com.sim.chatserver.widget.WidgetStore;
 
 import jakarta.enterprise.inject.spi.CDI;
@@ -900,6 +901,8 @@ public class WidgetSyncServlet extends HttpServlet {
         RecentChatIdCache recentCache = recentChatIdCacheForWidget(tableName);
 
         try {
+            String metadataScope = metadataImportEnabled()
+                    ? WidgetChatMetadataStore.upstreamKey(buildSyncUri(config, widgetId)) : null;
             WidgetSyncResult result = WidgetSyncSingleWidgetService.execute(
                     () -> STATE.jdbcStore.ensureWidgetTable(dataSourceHolder(), tableName, ensuredTables),
                     step -> updateSyncProgress(
@@ -916,7 +919,8 @@ public class WidgetSyncServlet extends HttpServlet {
                         return recentCache.missingFromCache(candidateChatIds);
                     },
                     (sourceChats, allowedIds) -> filterChatsByIds(sourceChats, new LinkedHashSet<>(allowedIds)),
-                    chatsForUpsert -> STATE.jdbcStore.insertWidgetChats(dataSourceHolder(), tableName, toChatUpsertRows(chatsForUpsert)),
+                        chatsForUpsert -> STATE.jdbcStore.insertWidgetChats(dataSourceHolder(), tableName,
+                            toChatUpsertRows(chatsForUpsert), metadataScope, widgetId),
                     candidateChatIds -> {
                         if (recentCache != null && candidateChatIds != null && !candidateChatIds.isEmpty()) {
                             recentCache.recordAll(candidateChatIds);
@@ -2769,7 +2773,9 @@ public class WidgetSyncServlet extends HttpServlet {
             Timestamp createdAt = parseCreatedAt(chat);
             String sessionId = getString(chat, com.sim.chatserver.util.CommonLiteralConstants.SQL_COL_SESSION_ID);
             String username = getString(chat, com.sim.chatserver.util.CommonLiteralConstants.KEY_USERNAME);
-            rows.add(new ChatUpsertRow(chatId, prompt, responseText, createdAt, sessionId, username));
+                JsonObject metadata = metadataImportEnabled() && chat.get(WidgetSyncMetadata.FIELD) instanceof JsonObject value
+                    ? value : null;
+                rows.add(new ChatUpsertRow(chatId, prompt, responseText, createdAt, sessionId, username, metadata));
         }
         return rows;
     }
@@ -3014,14 +3020,28 @@ public class WidgetSyncServlet extends HttpServlet {
 
         String responseText = extractResponseText(node);
 
-        return Json.createObjectBuilder()
+        var builder = Json.createObjectBuilder()
                 .add("id", defaultString(textValue(node, "id")))
                 .add(com.sim.chatserver.util.CommonLiteralConstants.FIELD_PROMPT, defaultString(textValue(node, com.sim.chatserver.util.CommonLiteralConstants.FIELD_PROMPT)))
                 .add(com.sim.chatserver.util.CommonLiteralConstants.SQL_COL_RESPONSE_TEXT, defaultString(responseText))
                 .add(com.sim.chatserver.util.CommonLiteralConstants.SQL_COL_CREATED_AT, defaultString(createdAt))
                 .add(com.sim.chatserver.util.CommonLiteralConstants.SQL_COL_SESSION_ID, defaultString(textValue(node, com.sim.chatserver.util.CommonLiteralConstants.SQL_COL_SESSION_ID)))
-                .add(com.sim.chatserver.util.CommonLiteralConstants.KEY_USERNAME, defaultString(textValue(node, com.sim.chatserver.util.CommonLiteralConstants.KEY_USERNAME)))
-                .build();
+                .add(com.sim.chatserver.util.CommonLiteralConstants.KEY_USERNAME, defaultString(textValue(node, com.sim.chatserver.util.CommonLiteralConstants.KEY_USERNAME)));
+        if (metadataImportEnabled()) {
+            String legacyUsername = defaultString(textValue(node, CommonLiteralConstants.KEY_USERNAME));
+            WidgetSyncMetadata metadata = WidgetSyncMetadata.parse(node.get("connection_information"));
+            builder.add(WidgetSyncMetadata.FIELD, metadata.toJson(legacyUsername));
+            if (legacyUsername.isBlank() && !metadata.username().isEmpty()) {
+                builder.add(CommonLiteralConstants.KEY_USERNAME, metadata.username());
+            }
+        }
+        return builder.build();
+    }
+
+    private static boolean metadataImportEnabled() {
+        String property = sanitizeConfigToken(System.getProperty("sim.widget.metadata.enabled"), 16);
+        return Boolean.parseBoolean(property == null || property.isBlank()
+            ? readEnvSanitized("SIM_WIDGET_METADATA_ENABLED", 16) : property);
     }
 
     private String extractResponseText(JsonNode chatNode) {

@@ -33,6 +33,219 @@ Database bootstrap and SQL utilities are available in [resources/postgres](resou
 
 See [resources/BUILD.MD](resources/BUILD.MD) for build, packaging, and deployment workflows.
 
+## Planned Chat Identity And Interaction Metadata
+
+Status (2026-11-16): Phase 2 is source-complete and the approved SIM-only Phase 3
+collector is now implemented and synthetically verified, unbound/default-off and
+not deployed. Website wiring and real-user collection remain blocked. The
+November 13 Phase 1 live acceptance is historical, not a current runtime profile.
+Production and later phases require separate approval. See the
+[implementation plan](docs/chat-identity-metadata/plan.md)
+for tasks, dependencies, acceptance gates and current discovery results.
+
+The feature will extend SIM's existing chat/topic/tool analysis with interaction
+context and evidence-backed customer attribution while retaining AnythingLLM as
+the chat engine:
+
+- Recover supported upstream connection metadata such as origin, IP and nested
+  widget username. The installed AnythingLLM version and export shape must first
+  be verified; proxy-observed IP addresses are not necessarily client addresses.
+- Correlate permitted public-website browser/page metadata with anonymous chats
+  using opaque first-party identifiers. IP/browser data cannot reliably identify
+  a person, and browser-supplied names are not verified identities.
+- Attribute customer-portal chats through authenticated backend user/customer
+  identifiers, with server-enforced conversation ownership and safe logout,
+  account-switching and history behavior. Portal integration is external work,
+  not something SIM can infer from chat text alone.
+- Distinguish authenticated, self-reported, observed, inferred and unknown data
+  in authorized SIM views and metrics. Topic/tool inference remains separate
+  from identity verification.
+
+| Phase | Deliverable |
+| --- | --- |
+| 0 | Verify deployed capabilities, integration owners, identity contracts and privacy policy. |
+| 1 | Recover supported metadata during new-chat import. |
+| 2 | Add scoped identity links, provenance and default-off collection controls. |
+| 3 | Pilot permitted anonymous metadata collection on the main website. |
+| 4 | Integrate backend-verified identity and protected chat sessions in the portal. |
+| 5 | Add authorized context views and clearly defined interaction metrics. |
+| 6 | Add explicit historical backfill and enforce retention, deletion and correction. |
+| 7 | Validate and release through controlled pilots with rollback and deployment approval. |
+
+Privacy, access and required deletion/revocation controls must pass before the
+first affected pilot, even when their detailed tasks appear in a later phase.
+Never collect passwords, authentication cookies, access tokens or unrestricted
+headers. Sensitive fields need an approved purpose, visibility and retention
+policy. Historical values never captured cannot be reconstructed reliably.
+
+The existing local AnythingLLM instance is the required test server. IDA is
+production and must not be contacted or changed until a later explicit approval.
+Do not use an AnythingLLM MCP connection unless its local target is verified.
+Local discovery does not repoint the running SIM application's upstream settings.
+
+Phase 0 uses read-only local checks and explicitly approved temporary synthetic
+fixtures with exact cleanup. Local export, widget/session and bounded proxy/IP
+characterization are complete; see the [readiness report](docs/chat-identity-metadata/phase0-validation.md).
+Website/portal ownership and authentication/privacy contracts gate real collection
+and portal integration, not synthetic local development.
+The local pilot container reports AnythingLLM package version 1.12.1 and includes
+a widget with username/session-storage markers; installed fingerprints and
+limitations are recorded in the plan. A bounded local database read returned no
+metadata samples. The MCP-connected instance lists embeds, but its equivalence
+to the local test server is not established, so it is excluded from further local
+checks. An earlier read-only configuration check found SIM's persisted production
+target; leave that setting unchanged. Production exports, versions and ingress
+verification are deferred to a later approved release stage, not required now.
+
+The plan now includes draft parsing/compatibility rules and 16 local-pilot
+acceptance cases: C01-C15 remain unrun, while C16 has local upstream-export
+evidence, not SIM feature acceptance. They cover malformed/bounded metadata,
+legacy username precedence, scope isolation, identity spoofing and lifecycle
+controls. These proposals are not approved APIs, persisted fields or privacy
+policy. Local source/WAR fingerprints anchor the review without rebuilding.
+
+The separate [local capability probe](docs/chat-identity-metadata/local-contract-probe.cjs)
+passed 9/9 checks on installed AnythingLLM 1.12.1 using in-memory persistence/auth
+stubs and loopback health/widget GETs. It confirms the nested JSON-string metadata
+representation and installed export-handler behavior without production requests,
+persistent writes or inference. These checks are not the 16 feature acceptance
+cases and do not certify live authentication, persisted exports, browser session
+isolation or the unimplemented SIM importer. Run instructions and gaps are in the
+implementation plan; use only the existing approved local container.
+
+After explicit approval for temporary local fixtures, the separate
+[authenticated export probe](docs/chat-identity-metadata/local-export-fixture-probe.cjs)
+passed 10/10 checks against real local SQLite persistence and authenticated HTTP
+exports. Its synthetic workspace, disabled embed, two chats and temporary key
+were deleted, zero remaining records were verified, and key revocation returned
+403. No inference or production calls were made. Those 19 checks alone do not
+certify browser/portal isolation, trusted ingress or SIM feature behavior.
+
+The remaining Phase 0 probes passed 9/9 actual-widget Chromium checks and 7/7
+local proxy/request-IP checks. The existing single-widget sync unit baseline
+also passed 6/6, without failures/errors/skips. This totals 35 local upstream/
+browser/proxy checks plus six existing SIM unit cases, not feature acceptance.
+Desktop/mobile captures and reproduction steps are in the readiness report.
+Changing widget username alone reuses the browser conversation; portal session
+ownership must be implemented later. Exported IP remains an unverified upstream
+peer observation, not user identity or reliable location. No WAR packaging
+or deployment was needed for those Phase 0 checks.
+
+### Phase 1 Metadata Import
+
+The opt-in importer now recognizes bounded JSON-string/object connection metadata,
+retains safe origin and unverified nested username, and records parsing/conflict
+states. A nonblank top-level username keeps precedence. Only IP presence and
+upstream-observed/unverified provenance are retained, never the raw IP or raw
+metadata payload. Invalid metadata does not discard an otherwise valid chat.
+
+`SIM_WIDGET_METADATA_ENABLED` defaults to false; the JVM property
+`sim.widget.metadata.enabled` takes precedence. Disabled mode preserves the prior
+import path and creates no metadata table. Do not enable it against production
+without separate approval. Initial source implementation did not change runtime
+settings; the later approved local activation is recorded below.
+
+When explicitly enabled in an approved local runtime, confirmed new chat inserts
+can create/populate the additive `widget_chat_metadata` table using upstream API
+scope + embed + chat ID. Original chat content/timestamps and existing query/export
+contracts remain unchanged. Existing rows are not backfilled, and unknown batch
+row counts are not guessed into enrichment. Optional metadata SQL failures roll
+back under a savepoint with a payload-free warning while valid chat rows can commit.
+Sync counts remain chat counts, not guaranteed metadata-capture counts.
+
+Verification: 2,784 unit tests discovered, 2,753 passed, 31 existing skips, zero
+failures/errors; exact SQL passed a local PostgreSQL rollback fixture with cleanup
+verified. See the [Phase 1 validation report](docs/chat-identity-metadata/phase1-validation.md).
+No fresh Jtest scan or live deployed sync acceptance was performed at the initial
+source handoff. The subsequent user deployment and approved local activation are
+recorded below. Metadata views/metrics, verified portal identity and backfill remain
+later phases; collection policy approval is still required before real-user use.
+
+Post-upgrade check: local AnythingLLM 1.19.0 passed 20 installed-code/browser/route
+checks. The user-supplied Sandbox embed matches the enabled local embed, and the
+private proxy serves the upgraded widget and an empty synthetic-session history.
+The user's deployed WAR contains matching Phase 1 classes. The initial checks
+found capture off and Sandbox unregistered; those local prerequisites were then
+prepared under explicit approval. See the
+[upgrade validation report](docs/chat-identity-metadata/upgrade-1.19.0-validation.md)
+for the upgrade boundary and the
+[live acceptance report](docs/chat-identity-metadata/phase1-live-acceptance-1.19.0.md)
+for the completed Sandbox-only import: four chats, four matching parsed metadata
+rows, correct session links and no invalid fields. No username was supplied by
+the widget, and SIM did not invent one or retain raw IP values.
+
+During the November 13 acceptance, chatserver was recreated with the current WAR/image, metadata true,
+automatic sync disabled and HTTP-with-auth allowed only for the private local
+target. Summaries remain off and the inference marker is unchanged. No inference,
+production request, global widget sync or additional build was performed. These
+local overrides were not saved in an env file; follow the live report when
+deliberately recreating the container. Dedicated metadata views remain later work.
+
+### Phase 2 Identity Foundation
+
+The new scoped service separates anonymous, self-reported, observed, inferred and
+authenticated evidence. Keys include upstream, embed, authoritative customer and
+session; external subjects use exact issuer/customer/immutable subject IDs. It
+does not guess or merge users by display name, email or IP, and it does not turn
+legacy confidence labels into authenticated identity.
+
+Access is default-off and requires server-approved grants, fields and retention.
+Authenticated writes also require a trusted, fresh server-verifier result; no
+real portal verifier is implemented yet. Analyst reads are redacted, mutation
+audit is restricted, and reviewed correction/unlink preserves history. Retention
+reads/cleanup prevent an expired unlink from resurrecting an older identity.
+
+`SIM_IDENTITY_SCOPED_ENABLED` defaults to false. Enabled configuration needs
+`SIM_IDENTITY_SCOPED_RETENTION_SECONDS`; approved issuers also require
+`SIM_IDENTITY_SCOPED_VERIFICATION_MAX_AGE_SECONDS`. Anonymous linking is separately
+off via `SIM_IDENTITY_SCOPED_ALLOW_ANONYMOUS_LINKING`. Matching JVM properties
+take precedence; grants/issuers/fields are server dependencies, not browser input.
+
+Historical Phase 2 verification: 2,820 units discovered, 2,789 passed, 31 existing skips and no
+failures/errors; 13 real PostgreSQL scenarios passed with scratch-schema rollback
+and no public migration. No WAR was rebuilt/deployed, real identities migrated,
+inference sent or IDA accessed. See the [Phase 2 report](docs/chat-identity-metadata/phase2-validation.md).
+There is no new visible UI or public collection endpoint in this foundation;
+those are later phases. A later approved rebuild is required to deploy this code.
+
+Runtime note: after the user's November 16 restart, the observed Phase 1 flags
+were metadata=false, sync-disabled=false, HTTPS-with-auth=true; summaries stayed
+off and the new scoped flag was unset. This phase did not change those settings
+or restore the prior local override profile. Live activation and real-data
+purpose/consent/retention/portal approvals remain separate gates. The later SIM-only
+Phase 3 work below did not alter these settings.
+
+Local discovery and draft contracts can continue without website/portal URLs or
+repository access. The user identified ida.parasoft.com for the main website/
+AnythingLLM context; no production access or integration is implied. Portal
+authentication, conversation ownership and privacy approval remain external
+gates. External website/portal collection is not integrated; the SIM-only collector
+below remains inactive. No raw IP or raw browser strings are added by it.
+
+Phase 0 made no live schema, widget, inference, container or CI changes. Phase 1
+has since created the metadata table through the approved local Sandbox-only
+import. Existing sync skips known chat IDs, so recovery for old chats needs
+a separately approved backfill operation.
+
+### Phase 3 SIM-Only Collector
+
+The additive collector has an unbound-by-default POST/OPTIONS route, explicit
+site/origin/field/retention/limit policy and a required server consent-verifier
+interface. It stores anonymous-only observations separately from existing chats
+and identity history. No enabled policy, real verifier, website bootstrap or
+startup binding is installed; missing configuration returns 404 without storage.
+
+The current gate passed all 2,849 tests with zero skips/failures/errors, including
+the 31 formerly skipped tests and 29 new collector cases. Thirteen actual JDBC
+scenarios passed with rollback and disposable-database cleanup. All 359 captured
+pre-existing production/configuration/build/WAR files are unchanged. No deployment,
+runtime flag change, inference or IDA access occurred.
+
+See the [Phase 3 contract and validation](docs/chat-identity-metadata/phase3/README.md).
+Website integration, consent-provider behavior, lifecycle/ingress policy and
+deployed-artifact acceptance remain prerequisites to real collection. The full
+Phase 3 pilot is not accepted and Phase 4 has not started.
+
 ## Configuration
 
 ### Environment variables
@@ -50,6 +263,7 @@ See [resources/BUILD.MD](resources/BUILD.MD) for build, packaging, and deploymen
 - `SIM_SERVER_DIAGNOSTIC_LOG_ENABLED`: enables file-based diagnostics logging
 - `SIM_SERVER_DIAGNOSTIC_LOG_DIR`: diagnostics output directory when diagnostics logging is enabled
 - `SIM_WORKSPACECLIENT_VERBOSE_WILDFLY_LOG`: adds upstream request/response snippets to WildFly logs when `true`
+- `SIM_WIDGET_METADATA_ENABLED`: opt-in connection metadata import/storage; default `false`; JVM property `sim.widget.metadata.enabled` takes precedence. Enable only in an approved runtime after rebuilding/deploying; raw-IP retention is not supported.
 
 ### Connection Checks
 

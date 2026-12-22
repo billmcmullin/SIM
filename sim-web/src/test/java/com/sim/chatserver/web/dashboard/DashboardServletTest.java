@@ -136,8 +136,7 @@ class DashboardServletTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
-    void doGet_loginForwardFailure_sendsInternalServerError() throws Exception {
+    void doGet_loginForwardFailure_sendsUnauthorized() throws Exception {
         DashboardServlet servlet = new DashboardServlet();
         HttpServletRequest req = mock(HttpServletRequest.class);
         HttpServletResponse resp = mock(HttpServletResponse.class);
@@ -150,7 +149,7 @@ class DashboardServletTest {
 
         servlet.doGet(req, resp);
 
-        verify(resp).sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Request handling failed.");
+        verify(resp).sendError(HttpServletResponse.SC_UNAUTHORIZED, "Authentication required.");
     }
 
     @Test

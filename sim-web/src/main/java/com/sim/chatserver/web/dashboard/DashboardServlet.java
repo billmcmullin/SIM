@@ -444,7 +444,7 @@ public class DashboardServlet extends HttpServlet {
             for (WidgetStat stat : stats) {
                 arr.add(jakarta.json.Json.createObjectBuilder()
                         .add(com.sim.chatserver.util.CommonLiteralConstants.KEY_WIDGET_ID, stat.getWidgetId() == null ? "" : stat.getWidgetId())
-                        .add("label", stat.getLabel() == null ? "" : stat.getLabel())
+                        .add(com.sim.chatserver.util.CommonLiteralConstants.HTML_TAG_LABEL, stat.getLabel() == null ? "" : stat.getLabel())
                         .add(com.sim.chatserver.util.CommonLiteralConstants.KEY_COUNT, stat.getCount()));
             }
         }
@@ -463,7 +463,7 @@ public class DashboardServlet extends HttpServlet {
             int count = normalizeNonNegativeInt(boxedCount);
 
             builder.add(Json.createObjectBuilder()
-                    .add("label", label)
+                    .add(com.sim.chatserver.util.CommonLiteralConstants.HTML_TAG_LABEL, label)
                     .add(com.sim.chatserver.util.CommonLiteralConstants.KEY_COUNT, count)
                     .add(com.sim.chatserver.util.CommonLiteralConstants.FIELD_TERM, label));
         }

@@ -39,6 +39,10 @@
         <extension module="org.wildfly.extension.request-controller"/>
         <extension module="org.wildfly.extension.undertow"/>
     </extensions>
+    <system-properties>
+        <property name="sim.synthetic.interaction.mode" value="synthetic-only"/>
+        <property name="sim.synthetic.interaction.schema" value="sim_metadata_pilot_6d21e4db3e7e4d6b894f14106dfd3271"/>
+    </system-properties>
     <management>
         <audit-log>
             <formatters>

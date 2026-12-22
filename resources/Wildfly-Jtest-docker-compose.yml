@@ -21,6 +21,9 @@ services:
       - ../sim-app/target/chat-server.war:/opt/jboss/wildfly/standalone/deployments/chat-server.war:ro
       - ../logs/server-diagnostics:/opt/jboss/wildfly/sim-logs
     environment:
+      SIM_WIDGET_METADATA_ENABLED: "${SIM_WIDGET_METADATA_ENABLED:-false}"
+      SIM_WIDGET_SYNC_DISABLED: "${SIM_WIDGET_SYNC_DISABLED:-false}"
+      WIDGET_SYNC_REQUIRE_HTTPS_WITH_AUTH: "${WIDGET_SYNC_REQUIRE_HTTPS_WITH_AUTH:-true}"
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: chat
@@ -36,13 +39,17 @@ services:
       # Detailed diagnostics are written to files under SIM_SERVER_DIAGNOSTIC_LOG_DIR.
       SIM_SERVER_DIAGNOSTIC_LOG_ENABLED: "false"
       SIM_SERVER_DIAGNOSTIC_LOG_DIR: /opt/jboss/wildfly/sim-logs
+      SIM_SERVER_OPERATIONAL_LOG_ENABLED: "true"
+      SIM_SERVER_LOG_MAX_FILE_BYTES: "8388608"
+      SIM_SERVER_LOG_MAX_FILES: "32"
+      SIM_SERVER_LOG_RETENTION_DAYS: "14"
       # Keep WildFly console logs concise by default.
       SIM_WORKSPACECLIENT_VERBOSE_WILDFLY_LOG: "false"
       TZ: America/Los_Angeles
     networks:
       - sim-net
   chatDB:
-    image: postgres:latest
+    image: postgres:18
     hostname: postgres
     container_name: postgres
     ports:

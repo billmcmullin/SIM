@@ -10,6 +10,7 @@ import com.sim.chatserver.model.CustomerIdentitySessionLink;
 import com.sim.chatserver.model.CustomerIdentityStore;
 import com.sim.chatserver.util.SessionLabelStore;
 import com.sim.chatserver.util.SessionLabel;
+import com.sim.chatserver.service.identity.ScopedIdentityService;
 
 public class CustomerIdentityService {
 
@@ -19,6 +20,24 @@ public class CustomerIdentityService {
     private static final String CONFIDENCE_HIGH = "high";
     private static final String CONFIDENCE_MEDIUM = "medium";
     private static final String MSG_IDENTITY_ID_RESOLUTION_FAILED = "Unable to resolve identity id for session link";
+    private static final String MSG_SCOPED_SERVICE_REQUIRED = "Scoped identity service is not configured; legacy fallback is not permitted";
+
+    private final ScopedIdentityService scopedService;
+
+    public CustomerIdentityService() {
+        this.scopedService = null;
+    }
+
+    public CustomerIdentityService(ScopedIdentityService scopedService) {
+        this.scopedService = Objects.requireNonNull(scopedService);
+    }
+
+    public ScopedIdentityService scopedIdentities() {
+        if (scopedService == null) {
+            throw new IllegalStateException(MSG_SCOPED_SERVICE_REQUIRED);
+        }
+        return scopedService;
+    }
 
 
     private final void readObject(java.io.ObjectInputStream in) throws java.io.IOException {

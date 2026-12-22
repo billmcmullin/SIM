@@ -24,6 +24,115 @@ import com.sim.ui.base.ChatReviewFixture;
 public class WidgetReviewIT extends BaseUiIT {
 
     @Test
+    void snapshotMetadataLinkUsesOnlyItsRowWidgetAndPreservesReviewState() throws Exception {
+        ChatReviewFixture fixture = new ChatReviewFixture(context);
+        String path = "/chat-server/dashboard/widgets/interaction-context?selectionId=phase1-selection&chatId=" + ChatReviewFixture.CHAT_A;
+        String scoped = path + "&widgetId=phase1-widget";
+        fixture.useReviewMetadataUrl(ChatReviewFixture.CHAT_A, scoped);
+        fixture.openSessionReview(page);
+        var link = page.locator("a.chat-metadata-link");
+        assertEquals(1, link.count());
+        assertTrue(page.url().contains("/dashboard/sessions/drilldown/session-review?sessionId=phase1-session"));
+        assertTrue(page.locator("#reviewOrigin").textContent().contains("Sessions | Session: phase1-session"));
+        String reviewUrl = page.url();
+        String sessionLabel = page.locator("#widgetReviewBody tr[data-row-key] td:nth-child(5)").first().textContent();
+        page.locator("#widgetReviewBody input.row-select").first().check();
+        try (Page metadata = page.waitForPopup(link::click)) {
+            metadata.getByRole(com.microsoft.playwright.options.AriaRole.HEADING,
+                    new Page.GetByRoleOptions().setName("Imported chat metadata")).waitFor();
+            assertEquals("http://sim.test" + scoped, metadata.url());
+        }
+        assertEquals(reviewUrl, page.url());
+        assertEquals(sessionLabel, page.locator("#widgetReviewBody tr[data-row-key] td:nth-child(5)").first().textContent());
+        assertEquals(1, page.locator("#widgetReviewBody input.row-select:checked").count());
+        assertFalse(page.locator("#detailCard").isVisible());
+        assertEquals(Boolean.TRUE, page.evaluate("""
+                async () => {
+                    const utility = await import('/chat-server/assets/js/widget_review_util/selection_util.js');
+                    const rows = utility.normalizeIncomingRows([{chatId:'fixture', widgetId:'phase1-widget',
+                        interactionContextUrl:'/display-only', sessionId:'native-session'}]);
+                    const selected = utility.normalizeSelectedEntries(rows)[0];
+                    return rows[0].widgetId === 'phase1-widget' && selected.sessionId === 'native-session'
+                        && !Object.hasOwn(selected, 'widgetId') && !Object.hasOwn(selected, 'interactionContextUrl');
+                }
+                """));
+        page.setViewportSize(390, 844);
+        assertTrue(link.isVisible());
+        link.scrollIntoViewIfNeeded();
+        fixture.capture(page, "session-snapshot-metadata-mobile");
+        for (String invalid : List.of(path + "&widgetId=other-widget", path + "&widgetId=",
+                scoped + "&widgetId=phase1-widget", scoped + "&chatId=" + ChatReviewFixture.CHAT_A,
+                scoped + "&selectionId=phase1-selection", scoped + "&customerId=forged")) {
+            fixture.useReviewMetadataUrl(ChatReviewFixture.CHAT_A, invalid);
+            fixture.openSessionReview(page);
+            assertEquals(0, page.locator("a.chat-metadata-link").count());
+        }
+        fixture.assertNoUnexpectedRequests();
+    }
+
+    @Test
+    void metadataLinkOpensOnlyItsSelectedChatWithoutOpeningPreviewOrChangingAnalysisPayload() throws Exception {
+        ChatReviewFixture fixture = new ChatReviewFixture(context);
+        String url = "/chat-server/dashboard/widgets/interaction-context?selectionId=phase1-selection&chatId=" + ChatReviewFixture.CHAT_A;
+        fixture.useReviewMetadataUrl(ChatReviewFixture.CHAT_A, url);
+        fixture.openReview(page);
+        var link = page.locator("a.chat-metadata-link");
+        assertEquals(1, link.count());
+        assertEquals("noopener noreferrer", link.getAttribute("rel"));
+        page.locator("#widgetReviewBody input.row-select").first().check();
+        try (Page metadata = page.waitForPopup(link::click)) {
+            metadata.getByRole(com.microsoft.playwright.options.AriaRole.HEADING,
+                    new Page.GetByRoleOptions().setName("Imported chat metadata")).waitFor();
+            assertEquals("http://sim.test" + url, metadata.url());
+        }
+        assertFalse(page.locator("#detailCard").isVisible());
+        assertEquals(1, page.locator("#widgetReviewBody input.row-select:checked").count());
+        assertEquals(Boolean.FALSE, page.evaluate("""
+                async () => {
+                    const utility = await import('/chat-server/assets/js/widget_review_util/selection_util.js');
+                    const incoming = utility.normalizeIncomingRows([{chatId:'fixture',interactionContextUrl:'/display-only'}]);
+                    return Object.hasOwn(utility.normalizeSelectedEntries(incoming)[0], 'interactionContextUrl');
+                }
+                """));
+        page.setViewportSize(390, 844);
+        assertTrue(link.isVisible());
+        fixture.capture(page, "metadata-review-mobile");
+        var widths = (java.util.Map<?, ?>) page.evaluate("""
+            () => {
+                const withLink = document.documentElement.scrollWidth;
+                const links = Array.from(document.querySelectorAll('a.chat-metadata-link'));
+                links.forEach(link => link.hidden = true);
+                const withoutLink = document.documentElement.scrollWidth;
+                links.forEach(link => link.hidden = false);
+                return {withLink, withoutLink, viewport: innerWidth};
+            }
+            """);
+        assertTrue(((Number) widths.get("withLink")).doubleValue() <= ((Number) widths.get("withoutLink")).doubleValue(), widths.toString());
+        var linkBox = link.boundingBox();
+        var cellBox = page.locator("#widgetReviewBody tr[data-row-key] td:nth-child(2)").first().boundingBox();
+        assertTrue(linkBox.x >= cellBox.x && linkBox.x + linkBox.width <= cellBox.x + cellBox.width + 1);
+        fixture.assertNoUnexpectedRequests();
+    }
+
+    @Test
+    void metadataLinksRejectTamperedDestinationsAndAreAbsentWithoutServerMetadata() {
+        ChatReviewFixture fixture = new ChatReviewFixture(context);
+        fixture.openReview(page);
+        assertEquals(0, page.locator("a.chat-metadata-link").count());
+        String path = "/chat-server/dashboard/widgets/interaction-context";
+        for (String value : List.of("javascript:alert(1)", "https://other.invalid" + path,
+                path + "?selectionId=another-selection&chatId=" + ChatReviewFixture.CHAT_A,
+                path + "?selectionId=phase1-selection&chatId=" + ChatReviewFixture.CHAT_B,
+                path + "?selectionId=phase1-selection&chatId=" + ChatReviewFixture.CHAT_A + "&upstreamKey=forged",
+                path + "?selectionId=phase1-selection&chatId=" + ChatReviewFixture.CHAT_A + "#fragment")) {
+            fixture.useReviewMetadataUrl(ChatReviewFixture.CHAT_A, value);
+            fixture.openReview(page);
+            assertEquals(0, page.locator("a.chat-metadata-link").count());
+        }
+        fixture.assertNoUnexpectedRequests();
+    }
+
+    @Test
     void phase6_liveWidgetPreviewReviewAndBackPreserveSourceAndSelection() {
         if (!tryLoginViaApi(System.getProperty("userUsername", "user"), System.getProperty("userPassword", "user"))) {
             loginViaApi(adminUsername, adminPassword);

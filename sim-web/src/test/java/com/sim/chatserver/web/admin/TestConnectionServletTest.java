@@ -720,7 +720,6 @@ public class TestConnectionServletTest
         }
     
         @Test
-        @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
         void hostSlugInterruptAndAbortHelpers_coverBranches() throws Exception {
             TestConnectionServlet servlet = new TestConnectionServlet();
     
@@ -747,7 +746,7 @@ public class TestConnectionServletTest
             assertFalse((Boolean) invoke(servlet, "causedByInterrupted", new Class[]{Throwable.class}, new RuntimeException("x")));
     
             Class<?> modeClass = Class.forName("com.sim.chatserver.web.admin.TestConnectionServlet$AuthHeaderMode");
-            Class<?> responseClass = Class.forName("com.sim.chatserver.web.admin.TestConnectionServlet$ProbeResponse");
+            Class<?> responseClass = ProbeResponse.class;
             Object authBearer = enumValue(modeClass, "AUTH_BEARER");
             Object probe = newProbeResponse(responseClass, modeClass, 500,
                     "Cannot read properties of null while reading 'id'", authBearer, "REQUEST");

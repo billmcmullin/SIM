@@ -66,10 +66,8 @@ class InactiveUsersListQueryServiceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void readAtMostChars_readsWithinLimit() throws Exception {
-        InactiveUsersListQueryService service = new InactiveUsersListQueryService(mock(AppDataSourceHolder.class), Logger.getLogger("test"));
-        String value = (String) invoke(service, "readAtMostChars", new Class[]{java.io.Reader.class, int.class}, new StringReader("abcdef"), 3);
+        String value = com.sim.chatserver.util.TextIoSanitizerUtil.readAtMostChars(new StringReader("abcdef"), 3);
         assertEquals("abc", value);
     }
 

@@ -77,11 +77,10 @@ class DashboardNewUsersDrilldownServletTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("Temporarily disabled after production refactor; test targets removed internal implementation details.")
     void buildRowsJsonBase64_encodesExpectedJsonPayload() throws Exception {
         DashboardNewUsersDrilldownServlet servlet = new DashboardNewUsersDrilldownServlet();
 
-        Class<?> rowType = Class.forName("com.sim.chatserver.web.dashboard.newuser.DashboardNewUsersDrilldownServlet$Row");
+        Class<?> rowType = Row.class;
         Constructor<?> ctor = rowType.getDeclaredConstructor(String.class, String.class, int.class, String.class);
         ctor.setAccessible(true);
         Object row = ctor.newInstance("User A", "2026-08-27 10:11:12", 3, "/u/1");

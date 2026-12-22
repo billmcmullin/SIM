@@ -84,7 +84,7 @@ final class DatabaseImportService {
     private static final String ROLE_ADMIN = com.sim.chatserver.util.CommonLiteralConstants.ROLE_ADMIN;
     private static final String JSON_KEY_STATUS = com.sim.chatserver.util.CommonLiteralConstants.KEY_STATUS;
     private static final String JSON_KEY_MESSAGE = com.sim.chatserver.util.CommonLiteralConstants.FIELD_MESSAGE;
-    private static final String JSON_KEY_ACTION = "action";
+    private static final String JSON_KEY_ACTION = com.sim.chatserver.util.CommonLiteralConstants.KEY_ACTION;
     private static final String JSON_KEY_ROWS_TO_IMPORT = "rowsToImport";
     private static final String JSON_KEY_CREATED_BASELINE_TABLES = "createdBaselineTables";
     private static final String JSON_KEY_CREATED_WIDGET_TABLES = "createdWidgetTables";

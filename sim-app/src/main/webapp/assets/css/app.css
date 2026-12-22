@@ -597,6 +597,63 @@ button:disabled {
     vertical-align: top;
 }
 
+.chat-search-page .button-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.chat-search-panel .chat-search-form {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    align-items: end;
+}
+
+.chat-search-panel .form-group {
+    min-width: 0;
+    margin-bottom: 0;
+}
+
+.chat-search-panel .actions {
+    grid-column: 1 / -1;
+}
+
+.chat-search-panel .chat-search-results {
+    max-width: 100%;
+    overflow-x: auto;
+    margin-top: 24px;
+}
+
+.chat-search-panel .widget-table {
+    min-width: 1100px;
+}
+
+.chat-search-panel th {
+    white-space: nowrap;
+}
+
+.chat-search-panel td {
+    overflow-wrap: anywhere;
+}
+
+.chat-search-panel pre {
+    white-space: pre-wrap;
+    min-width: 180px;
+    max-width: 440px;
+    max-height: 180px;
+    overflow: auto;
+    margin: 0;
+    font: inherit;
+}
+
+.chat-search-panel .chat-search-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    margin-top: 20px;
+}
+
 /* ----------------------------------
    Dashboard: Other Parasoft latest table
 ----------------------------------- */

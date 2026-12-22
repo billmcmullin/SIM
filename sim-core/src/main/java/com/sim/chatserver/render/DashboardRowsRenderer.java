@@ -38,11 +38,11 @@ public final class DashboardRowsRenderer {
     private static final String CLASS_PROGRESSION_FLAT = "progression-flat";
     private static final String TAG_TR = "tr";
     private static final String TAG_TD = "td";
-    private static final String TAG_DIV = "div";
+    private static final String TAG_DIV = CommonLiteralConstants.HTML_TAG_DIV;
     static final String TAG_A = "a";
     static final String TAG_SPAN = "span";
-    static final String ATTR_CLASS = "class";
-    static final String ATTR_HREF = "href";
+    static final String ATTR_CLASS = CommonLiteralConstants.HTML_ATTR_CLASS;
+    static final String ATTR_HREF = CommonLiteralConstants.HTML_ATTR_HREF;
     private static final String ATTR_TITLE = "title";
     private static final String ATTR_COLSPAN = "colspan";
     private static final String ATTR_DATA_CHAT_ID = "data-chat-id";
@@ -61,7 +61,7 @@ public final class DashboardRowsRenderer {
     private static final String QUERY_MODE_INCREASE = "&mode=increaseOnly";
     private static final String QUERY_MODE_YESTERDAY = "&mode=yesterdayOnly";
     private static final String CHATS_SUFFIX = " chats";
-    private static final String PLACEHOLDER_DASH = "Ã¢â‚¬â€";
+    private static final String PLACEHOLDER_DASH = "\u2014";
     private static final String MSG_NO_WIDGET_ACTIVITY = "No widget activity found.";
     private static final String MSG_NO_TERM_ACTIVITY = "No term activity for today/yesterday.";
     private static final String MSG_NO_RECENT_MATCHES = "No recent matches.";
